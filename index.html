@@ -2,6 +2,7 @@
 <html lang="pt-PT">
 <head>
 <meta charset="UTF-8">
+<link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>A Raposa na Floresta</title>
 <style>
@@ -71,9 +72,9 @@
     sfxGain: null,
     started: false,
     muted: false,
-    nextNote: 0,
-    beat: 0,
-    timerId: null
+    tracks: null,
+    current: "",
+    hatBuffer: null
   };
 
   var MUTE_X = GW - 22;
@@ -100,6 +101,36 @@
     164.81, 0, 130.81, 0
   ];
   var BEAT_DUR = 0.42;
+
+  /* Bouncy, major, a little faster than the day tune. Same kind of sine levels. */
+  var BOSS_BEAT = 0.30;
+  var BOSS_MELODY = [
+    523.25, 659.25, 783.99, 659.25,
+    587.33, 783.99, 880.00, 783.99,
+    523.25, 659.25, 783.99, 880.00,
+    783.99, 659.25, 587.33, 523.25
+  ];
+  var BOSS_BASS = [
+    130.81, 0, 196.00, 0,
+    146.83, 0, 196.00, 0,
+    130.81, 0, 174.61, 0,
+    196.00, 0, 130.81, 0
+  ];
+
+  /* Slow music-box line over soft pads. Clearly not the day tune. */
+  var NIGHT_BEAT = 0.56;
+  var NIGHT_BOX = [
+    783.99, 880.00, 987.77, 880.00,
+    783.99, 659.25, 587.33, 659.25,
+    698.46, 783.99, 880.00, 783.99,
+    659.25, 587.33, 523.25, 659.25
+  ];
+  var NIGHT_CHORDS = [
+    [130.81, 164.81, 196.00],
+    [110.00, 130.81, 164.81],
+    [174.61, 220.00, 261.63],
+    [146.83, 174.61, 220.00]
+  ];
 
   function audioInit() {
     if (audio.started && audio.ctx) {
@@ -145,10 +176,29 @@
     audio.sfxGain.gain.value = 0.75;
     audio.sfxGain.connect(sfxFilter);
 
+    audio.tracks = {};
+    var spec = [
+      ["day", BEAT_DUR],
+      ["boss", BOSS_BEAT],
+      ["night", NIGHT_BEAT]
+    ];
+    for (var ti = 0; ti < spec.length; ti++) {
+      var bus = audio.ctx.createGain();
+      bus.gain.value = 0;
+      bus.connect(audio.musicGain);
+      audio.tracks[spec[ti][0]] = {
+        bus: bus,
+        targetGain: 0,
+        nextNote: 0,
+        beat: 0,
+        timerId: null,
+        beatDur: spec[ti][1]
+      };
+    }
+
     audio.started = true;
-    audio.nextNote = audio.ctx.currentTime + 0.08;
-    audio.beat = 0;
-    scheduleMusic();
+    audio.current = "";
+    syncMusic(true);
   }
 
   function playTone(freq, time, dur, type, gain, dest, attack, release) {
@@ -170,21 +220,133 @@
     osc.stop(time + dur + 0.05);
   }
 
-  function scheduleMusic() {
-    if (!audio.ctx || !audio.started) return;
-    var t = audio.ctx.currentTime;
-    var ahead = 1.4;
-    while (audio.nextNote < t + ahead) {
-      var i = audio.beat % MELODY.length;
-      var when = audio.nextNote;
-      playTone(MELODY[i], when, 0.38, "sine", 0.32, audio.musicGain, 0.05, 0.24);
-      if (BASS[i]) {
-        playTone(BASS[i], when, 0.55, "sine", 0.22, audio.musicGain, 0.06, 0.32);
-      }
-      audio.nextNote += BEAT_DUR;
-      audio.beat += 1;
+  function playDayBeat(when, beat, dest) {
+    var i = beat % MELODY.length;
+    playTone(MELODY[i], when, 0.38, "sine", 0.32, dest, 0.05, 0.24);
+    if (BASS[i]) playTone(BASS[i], when, 0.55, "sine", 0.22, dest, 0.06, 0.32);
+  }
+
+  function playKick(when, dest) {
+    var osc = audio.ctx.createOscillator();
+    var g = audio.ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(148, when);
+    osc.frequency.exponentialRampToValueAtTime(54, when + 0.12);
+    g.gain.setValueAtTime(0, when);
+    g.gain.linearRampToValueAtTime(0.16, when + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.001, when + 0.15);
+    osc.connect(g);
+    g.connect(dest);
+    osc.start(when);
+    osc.stop(when + 0.17);
+  }
+
+  function playHat(when, dest) {
+    if (!audio.hatBuffer) {
+      var n = Math.floor(audio.ctx.sampleRate * 0.08);
+      var buf = audio.ctx.createBuffer(1, n, audio.ctx.sampleRate);
+      var data = buf.getChannelData(0);
+      for (var i = 0; i < n; i++) data[i] = Math.random() * 2 - 1;
+      audio.hatBuffer = buf;
     }
-    audio.timerId = setTimeout(scheduleMusic, 300);
+    var src = audio.ctx.createBufferSource();
+    src.buffer = audio.hatBuffer;
+    var hp = audio.ctx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.setValueAtTime(900, when);
+    var g = audio.ctx.createGain();
+    g.gain.setValueAtTime(0, when);
+    g.gain.linearRampToValueAtTime(0.04, when + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.001, when + 0.04);
+    src.connect(hp);
+    hp.connect(g);
+    g.connect(dest);
+    src.start(when);
+    src.stop(when + 0.05);
+  }
+
+  function playBossBeat(when, beat, dest) {
+    var i = beat % BOSS_MELODY.length;
+    playTone(BOSS_MELODY[i], when, 0.26, "sine", 0.30, dest, 0.02, 0.16);
+    if (BOSS_BASS[i]) playTone(BOSS_BASS[i], when, 0.28, "sine", 0.20, dest, 0.02, 0.16);
+    if (beat % 4 === 0) playKick(when, dest);
+    if (beat % 2 === 1) playHat(when, dest);
+  }
+
+  function playNightBeat(when, beat, dest) {
+    var i = beat % NIGHT_BOX.length;
+    playTone(NIGHT_BOX[i], when, 0.48, "sine", 0.28, dest, 0.012, 0.40);
+    if (beat % 4 === 0) {
+      var chord = NIGHT_CHORDS[(beat / 4) % NIGHT_CHORDS.length];
+      for (var c = 0; c < chord.length; c++) {
+        playTone(chord[c], when, 2.35, "sine", 0.06, dest, 0.32, 0.7);
+      }
+    }
+    if (beat % 16 === 6) {
+      playTone(1460, when, 0.06, "sine", 0.045, dest, 0.004, 0.045);
+      playTone(1280, when + 0.1, 0.06, "sine", 0.035, dest, 0.004, 0.045);
+    }
+    if (beat % 32 === 18) {
+      playTone(330, when, 0.26, "sine", 0.07, dest, 0.04, 0.16);
+      playTone(262, when + 0.34, 0.34, "sine", 0.06, dest, 0.05, 0.22);
+    }
+  }
+
+  function scheduleTrack(name) {
+    var tr = audio.tracks[name];
+    if (!tr || !audio.ctx || !audio.started || tr.targetGain <= 0.001) {
+      if (tr) tr.timerId = null;
+      return;
+    }
+    var t = audio.ctx.currentTime;
+    if (tr.nextNote < t + 0.02) tr.nextNote = t + 0.05;
+    while (tr.nextNote < t + 1.25) {
+      var when = tr.nextNote;
+      var beat = tr.beat;
+      if (name === "day") playDayBeat(when, beat, tr.bus);
+      else if (name === "boss") playBossBeat(when, beat, tr.bus);
+      else playNightBeat(when, beat, tr.bus);
+      tr.nextNote += tr.beatDur;
+      tr.beat += 1;
+    }
+    tr.timerId = setTimeout(function () { scheduleTrack(name); }, 280);
+  }
+
+  function ensureTrack(name) {
+    var tr = audio.tracks[name];
+    if (!tr || tr.timerId) return;
+    tr.timerId = 1;
+    scheduleTrack(name);
+  }
+
+  function desiredTrack() {
+    if (levelNum === 5) return "night";
+    if (levelNum === 4 && curLevel && curLevel.arenaX != null && fox && fox.x >= curLevel.arenaX) {
+      var bear = findBear();
+      if (bear && bear.mode !== "sleep") return "boss";
+    }
+    return "day";
+  }
+
+  /* Crossfade the three music buses. Envelopes still start at silence, so the handoff does not click. */
+  function syncMusic(immediate) {
+    if (!audio.started || !audio.ctx || !audio.tracks) return;
+    var name = desiredTrack();
+    if (!immediate && name === audio.current) return;
+    var first = audio.current === "";
+    audio.current = name;
+    var now = audio.ctx.currentTime;
+    var ids = ["day", "boss", "night"];
+    for (var i = 0; i < ids.length; i++) {
+      var id = ids[i];
+      var tr = audio.tracks[id];
+      var g = id === name ? 1 : 0;
+      tr.targetGain = g;
+      tr.bus.gain.cancelScheduledValues(now);
+      if (immediate || first) tr.bus.gain.setValueAtTime(g, now);
+      else tr.bus.gain.setTargetAtTime(g, now, 0.42);
+      if (g > 0) ensureTrack(id);
+    }
   }
 
   function sfxJump() {
@@ -270,6 +432,24 @@
     var notes = [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5, 1318.5, 1046.5, 1318.5, 1568];
     for (var i = 0; i < notes.length; i++) {
       playTone(notes[i], t + i * 0.2, 0.46, "sine", 0.3, audio.sfxGain, 0.04, 0.3);
+    }
+  }
+
+  /* Soft "hm?" before the bear hops. Quieter than the jump. */
+  function sfxBossTell() {
+    if (!audio.ctx) return;
+    var t = audio.ctx.currentTime;
+    playTone(392, t, 0.16, "sine", 0.14, audio.sfxGain, 0.03, 0.12);
+    playTone(494, t + 0.12, 0.22, "sine", 0.12, audio.sfxGain, 0.03, 0.16);
+  }
+
+  /* Sleepy lullaby when the bear lies down. Day music fades back underneath. */
+  function sfxBossSleep() {
+    if (!audio.ctx) return;
+    var t = audio.ctx.currentTime;
+    var notes = [523.25, 440, 392, 329.63];
+    for (var i = 0; i < notes.length; i++) {
+      playTone(notes[i], t + i * 0.22, 0.42, "sine", 0.22, audio.sfxGain, 0.04, 0.28);
     }
   }
 
@@ -365,6 +545,9 @@
   function beed(cx, cy, ax, ay, period, phase) {
     return { type: "bee", cx: cx, cy: cy, ax: ax, ay: ay, period: period, phase: phase };
   }
+  function beard(x0, x1) {
+    return { type: "bear", x0: x0, x1: x1, y: 456, speed: 28 };
+  }
 
   var SUN_DAY = { x: 820, y: 88, c1: "rgba(255, 236, 150, 0.95)", c2: "rgba(255, 220, 100, 0.45)", c3: "rgba(255, 220, 100, 0)", core: "#ffe566" };
 
@@ -439,9 +622,10 @@
       checkpoints: [cpd(600, 456), cpd(1700, 360), cpd(2200, 456), cpd(3430, 456)],
       enemies: [wolfd(900, 1400, 0.1), wolfd(2330, 2880, 0.6), wolfd(3560, 4050, 0.3)]
     },
-    /* 4 - branches, wolves, a hedgehog and a bee; shorter platforms */
+    /* 4 - branches, wolves, a hedgehog, a bee, then a sleepy bear before the den */
     {
-      seed: 3, worldW: 5000,
+      seed: 3, worldW: 5680,
+      arenaX: 5060,
       sky: { stops: ["#9bb4f0", "#f6c8d8", "#ffe0c0", "#e8d8a0"],
              sun: { x: 820, y: 110, c1: "rgba(255, 190, 130, 0.95)", c2: "rgba(255, 160, 110, 0.45)", c3: "rgba(255, 160, 110, 0)", core: "#ffb36b" } },
       hillColors: ["#8fae88", "#82a27c", "#9ab792"],
@@ -449,18 +633,19 @@
         gnd(0, 620), flt(700, 390, 180, "log"), flt(960, 330, 170, "grass"), gnd(1210, 480),
         flt(1780, 380, 190, "log"), flt(2060, 310, 170, "grass"), flt(2320, 380, 170, "grass"),
         gnd(2590, 560), flt(3240, 360, 190, "log"), flt(3520, 290, 170, "grass"),
-        gnd(3790, 520), gnd(4400, 600)
+        gnd(3790, 520), gnd(4400, 1280)
       ],
       items: [
         itm(430, 420, "berry"), itm(790, 348, "acorn"), itm(1045, 288, "berry"), itm(1450, 360, "acorn"),
         itm(1875, 338, "berry"), itm(2145, 268, "acorn"), itm(2400, 338, "berry"), itm(3335, 318, "acorn"),
         itm(3605, 248, "berry"), itm(4300, 420, "acorn")
       ],
-      den: { x: 4800, y: 456, w: 130, h: 90 },
-      checkpoints: [cpd(520, 456), cpd(1230, 456), cpd(2610, 456), cpd(3810, 456), cpd(4420, 456)],
+      den: { x: 5480, y: 456, w: 130, h: 90 },
+      checkpoints: [cpd(520, 456), cpd(1230, 456), cpd(2610, 456), cpd(3810, 456), cpd(4420, 456), cpd(4960, 456)],
       enemies: [
         wolfd(1340, 1600, 0.2), hogd(2680, 2790, 0), pend(2960, 4.2, 0.8),
-        beed(3335, 270, 70, 30, 4.0, 0), wolfd(3890, 4200, 0.5), pend(4600, 4.0, 2.0)
+        beed(3335, 270, 70, 30, 4.0, 0), wolfd(3890, 4200, 0.5), pend(4600, 4.0, 2.0),
+        beard(5240, 5320)
       ]
     },
     /* 5 - the enchanted forest: the busiest, with the shortest platforms */
@@ -546,41 +731,55 @@
     k = 0;
     for (i = 0; i < groundPlats.length; i++) {
       p = groundPlats[i];
+      /* Leave the boss gate and the den clear of trees. */
+      var decorLimit = (L.arenaX != null && p.x + p.w > L.arenaX) ? L.arenaX - 24 : p.x + p.w;
       n = Math.floor(p.w / 280);
       for (t = 0; t < n; t++) {
-        trees.push({
-          x: p.x + 70 + t * (p.w / Math.max(n, 1)) + hh(k + 100) * 40,
-          y: p.y,
-          scale: 0.75 + hh(k + 110) * 0.5,
-          variant: k % 3
-        });
+        var tx = p.x + 70 + t * (p.w / Math.max(n, 1)) + hh(k + 100) * 40;
+        if (tx < decorLimit) {
+          trees.push({
+            x: tx,
+            y: p.y,
+            scale: 0.75 + hh(k + 110) * 0.5,
+            variant: k % 3
+          });
+        }
         k++;
       }
       var bcount = Math.floor(p.w / 160);
       for (t = 0; t < bcount; t++) {
-        bushes.push({
-          x: p.x + 40 + t * (p.w / Math.max(bcount, 1)) + hh(k + 200) * 30,
-          y: p.y,
-          s: 0.7 + hh(k + 210) * 0.5
-        });
+        var bx = p.x + 40 + t * (p.w / Math.max(bcount, 1)) + hh(k + 200) * 30;
+        if (bx < decorLimit) {
+          bushes.push({
+            x: bx,
+            y: p.y,
+            s: 0.7 + hh(k + 210) * 0.5
+          });
+        }
         k++;
       }
       var fcount = Math.floor(p.w / 90);
       for (t = 0; t < fcount; t++) {
-        flowers.push({
-          x: p.x + 20 + t * (p.w / Math.max(fcount, 1)) + hh(k + 300) * 24,
-          y: p.y,
-          color: ["#ff6b8a", "#ffd166", "#c084fc", "#ffffff", "#ff8c42"][k % 5],
-          phase: hh(k + 320) * Math.PI * 2
-        });
+        var fx = p.x + 20 + t * (p.w / Math.max(fcount, 1)) + hh(k + 300) * 24;
+        if (fx < decorLimit) {
+          flowers.push({
+            x: fx,
+            y: p.y,
+            color: ["#ff6b8a", "#ffd166", "#c084fc", "#ffffff", "#ff8c42"][k % 5],
+            phase: hh(k + 320) * Math.PI * 2
+          });
+        }
         k++;
       }
-      mushrooms.push({
-        x: p.x + 80 + hh(k + 400) * (p.w - 140),
-        y: p.y,
-        cap: ["#e74c3c", "#f39c12", "#e67e22"][k % 3],
-        s: 0.8 + hh(k + 410) * 0.5
-      });
+      var mx = p.x + 80 + hh(k + 400) * (p.w - 140);
+      if (mx < decorLimit) {
+        mushrooms.push({
+          x: mx,
+          y: p.y,
+          cap: ["#e74c3c", "#f39c12", "#e67e22"][k % 3],
+          s: 0.8 + hh(k + 410) * 0.5
+        });
+      }
       k++;
     }
     for (i = 0; i < L.platforms.length; i++) {
@@ -688,6 +887,7 @@
     enemies = curLevel.enemies.map(makeEnemy);
     resetLevel(keepKeys);
     updateEnemies(0);
+    syncMusic();
   }
 
   function readSavedLevel() {
@@ -707,7 +907,16 @@
     } catch (e) { /* storage may be unavailable */ }
   }
 
-  /* ---------- Enemies (all small, slow and friendly-looking) ---------- */
+  /* ---------- Enemies (small, slow and friendly; the bear is big but gentle) ---------- */
+  var BOSS_HITS = 3;
+
+  function findBear() {
+    for (var i = 0; i < enemies.length; i++) {
+      if (enemies[i].type === "bear") return enemies[i];
+    }
+    return null;
+  }
+
   function makeEnemy(d) {
     var e = { type: d.type, d: d };
     if (d.type === "pendulum") {
@@ -718,11 +927,101 @@
       e.x = d.x0 + (d.x1 - d.x0) * d.start;
       e.y = d.y; e.dir = 1; e.mode = "walk"; e.t = 0; e.walk = 0; e.boing = 0;
       e.zx = e.x; e.zone = 110;
+    } else if (d.type === "bear") {
+      e.x = (d.x0 + d.x1) / 2;
+      e.y = d.y; e.dir = 1; e.mode = "walk"; e.t = 1.15;
+      e.walk = 0; e.boing = 0; e.hits = 0;
+      e.lift = 0; e.liftV = 0; e.crouch = 0; e.turn = false; e.dust = 0.2;
+      e.zx = e.x; e.zone = 360;
     } else {
       e.x = d.cx; e.y = d.cy; e.dir = 1;
       e.zx = d.cx; e.zone = d.ax + 110;
     }
     return e;
+  }
+
+  /* Standing height is just above a full jump. A crouch brings it low enough to clear. */
+  function bearShape(e) {
+    var crouch = e.mode === "sleep" ? 1 : e.crouch;
+    var scale = e.mode === "sleep" ? 0.34 : (1 - 0.58 * crouch);
+    var lift = e.lift || 0;
+    var height = 168 * scale;
+    return {
+      scale: scale,
+      lift: lift,
+      height: height,
+      top: e.y - height - lift,
+      bot: e.y - lift
+    };
+  }
+
+  function putBearToSleep(e) {
+    if (e.mode === "sleep") return;
+    e.mode = "sleep";
+    e.hits = BOSS_HITS;
+    e.liftV = 0;
+    sfxBossSleep();
+    syncMusic();
+  }
+
+  function updateBear(e, dt) {
+    var d = e.d;
+    if (e.boing > 0) e.boing -= dt;
+    if (e.mode === "sleep") {
+      e.crouch += (1 - e.crouch) * Math.min(1, dt * 3);
+      e.lift += (0 - e.lift) * Math.min(1, dt * 4);
+      e.zx = e.x;
+      return;
+    }
+    if (e.mode === "walk") {
+      e.crouch = Math.max(0, e.crouch - dt * 1.6);
+      e.x += e.dir * d.speed * dt;
+      e.walk += dt * 3.2;
+      var hitEnd = (e.dir > 0 && e.x >= d.x1) || (e.dir < 0 && e.x <= d.x0);
+      e.t -= dt;
+      if (hitEnd || e.t <= 0) {
+        e.x = clamp(e.x, d.x0, d.x1);
+        e.turn = hitEnd;
+        e.mode = "tell";
+        e.t = 1.25;
+        sfxBossTell();
+      }
+    } else if (e.mode === "tell") {
+      e.crouch = Math.min(1, e.crouch + dt * 3.2);
+      e.t -= dt;
+      e.dust -= dt;
+      if (e.dust <= 0) {
+        e.dust = 0.18;
+        particles.push({
+          x: e.x + rand(-24, 24), y: e.y - 2,
+          vx: rand(-30, 30), vy: rand(-50, -12),
+          life: 0.4, max: 0.4, color: "rgba(255, 236, 210, 0.9)", r: 4
+        });
+      }
+      if (e.t <= 0) {
+        e.mode = "hop";
+        e.liftV = 400;
+      }
+    } else if (e.mode === "hop") {
+      e.crouch = Math.max(0, e.crouch - dt * 2.4);
+      e.liftV -= 500 * dt;
+      e.lift += e.liftV * dt;
+      e.x += e.dir * 22 * dt;
+      e.x = clamp(e.x, d.x0, d.x1);
+      if (e.lift <= 0) {
+        e.lift = 0;
+        e.liftV = 0;
+        e.crouch = 0.45;
+        e.mode = "walk";
+        e.t = 1.35;
+        if (e.turn) { e.dir = -e.dir; e.turn = false; }
+        particles.push({
+          x: e.x, y: e.y - 2, vx: 0, vy: -16,
+          life: 0.28, max: 0.28, color: "rgba(255,236,210,0.85)", r: 10
+        });
+      }
+    }
+    e.zx = e.x;
   }
 
   function updateEnemies(dt) {
@@ -752,6 +1051,8 @@
           }
         }
         e.zx = e.x;
+      } else if (e.type === "bear") {
+        updateBear(e, dt);
       } else {
         ph = time * TAU / d.period + d.phase;
         e.x = d.cx + d.ax * Math.sin(ph);
@@ -835,6 +1136,29 @@
           hurtFox(e.x);
           return;
         }
+      } else if (e.type === "bear") {
+        if (e.mode === "sleep") continue;
+        var shape = bearShape(e);
+        var onHead = fox.vy > 0 && rectHit(e.x - 64, shape.top - 12, e.x + 64, shape.top + 42, b);
+        var onBody = shape.top + 28 < shape.bot - 2 &&
+          rectHit(e.x - 48, shape.top + 28, e.x + 48, shape.bot - 2, b);
+        if (onHead && e.boing <= 0) {
+          fox.vy = -540;
+          fox.onGround = false;
+          coyote = 0;
+          fox.squashX = 0.78;
+          fox.squashY = 1.22;
+          e.boing = 0.45;
+          e.hits += 1;
+          sfxBoing();
+          spawnSparkle(e.x, shape.top + 8);
+          if (e.hits >= BOSS_HITS) putBearToSleep(e);
+          return;
+        }
+        if (!onHead && onBody) {
+          hurtFox(e.x);
+          return;
+        }
       } else if (circleHit(e.x, e.y, 10, b)) {
         hurtFox(e.x);
         return;
@@ -911,6 +1235,7 @@
     updateParticles(dt);
     updateWin(dt);
     updateCamera(dt);
+    syncMusic();
   }
 
 
@@ -1106,7 +1431,12 @@
       sfxLand();
     }
 
-    if (fox.onGround && hurt <= 0 && !enemyNear()) {
+    var bearGuards = false;
+    if (levelNum === 4 && curLevel.arenaX != null && fox.x >= curLevel.arenaX) {
+      var guard = findBear();
+      bearGuards = !!(guard && guard.mode !== "sleep");
+    }
+    if (fox.onGround && hurt <= 0 && !enemyNear() && !bearGuards) {
       safeSpot = { x: fox.x, y: fox.y, p: lastPlatform };
     }
 
@@ -2152,10 +2482,186 @@
     ctx.restore();
   }
 
+  function drawBearMeter(x, y, hits) {
+    var w = 58;
+    var h = 20;
+    ctx.save();
+    ctx.fillStyle = "rgba(255,255,255,0.92)";
+    roundRectPath(ctx, x - w / 2, y - h / 2, w, h, 10);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(196, 132, 60, 0.5)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    var i;
+    for (i = 0; i < BOSS_HITS; i++) {
+      ctx.beginPath();
+      ctx.arc(x + (i - 1) * 16, y, 5, 0, Math.PI * 2);
+      ctx.fillStyle = i < hits ? "#f0a04a" : "rgba(224, 161, 90, 0.28)";
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawBear(e, px) {
+    var x = e.x - px;
+    if (x < -180 || x > GW + 180) return;
+    var shape = bearShape(e);
+    var asleep = e.mode === "sleep";
+    var bob = asleep ? 0 : Math.abs(Math.sin(e.walk)) * 2;
+    var fur = "#e3a45a";
+    var dark = "#c9843c";
+    var belly = "#fff3dd";
+    var sx = 1;
+    var sy = shape.scale;
+    if (e.boing > 0) {
+      var q = e.boing / 0.45;
+      sx = 1 + 0.18 * q;
+      sy = shape.scale * (1 - 0.16 * q);
+    }
+    ctx.save();
+    /* landing shadow: wider when it crouches, smaller while it is up */
+    ctx.globalAlpha = 0.18;
+    ell(x, e.y - 2, Math.max(18, 46 + e.crouch * 16 - shape.lift * 0.12), Math.max(4, 11 - shape.lift * 0.03), "#5a3a22");
+    ctx.globalAlpha = 1;
+
+    if (asleep) {
+      ctx.save();
+      ctx.translate(x, e.y);
+      ctx.scale(e.dir, 1);
+      ell(0, -16, 78, 22, fur);
+      ell(6, -20, 48, 14, belly);
+      ell(-62, -8, 16, 8, dark);
+      ell(58, -8, 14, 7, dark);
+      ctx.save();
+      ctx.translate(70, -28);
+      ell(0, 0, 26, 22, fur);
+      ell(-16, -16, 10, 10, fur);
+      ell(14, -16, 10, 10, fur);
+      ell(-16, -16, 5, 6, "#ffb7c8");
+      ell(14, -16, 5, 6, "#ffb7c8");
+      ell(8, 2, 16, 11, belly);
+      ell(18, -2, 7, 5.5, "#6b4638");
+      ctx.strokeStyle = "#5a4034";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(-2, -4, 7, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(12, -4, 6, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(10, 6, 7, 0.2, Math.PI - 0.4);
+      ctx.stroke();
+      ell(4, 6, 5, 3, "rgba(255,140,160,0.55)");
+      ctx.restore();
+      ctx.restore();
+      ctx.save();
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      var zi;
+      for (zi = 0; zi < 3; zi++) {
+        var phz = (time * 0.7 + zi * 0.33) % 1;
+        ctx.globalAlpha = 1 - phz;
+        ctx.fillStyle = "#5a6ea8";
+        ctx.font = "bold " + Math.round(16 + phz * 10) + "px 'Trebuchet MS', system-ui, sans-serif";
+        ctx.fillText("z", x + 24 + phz * 18, e.y - 70 - phz * 28);
+      }
+      ctx.restore();
+      drawBearMeter(x, e.y - 96, BOSS_HITS);
+      ctx.restore();
+      return;
+    }
+
+    ctx.save();
+    ctx.translate(x, e.y - shape.lift);
+    ctx.scale(e.dir * sx, sy);
+    /* stubby feet */
+    var step = Math.sin(e.walk) * (e.mode === "hop" ? 2 : 5);
+    ell(-34 + step, -8 - bob, 16, 9, dark);
+    ell(28 - step, -8 - bob, 16, 9, dark);
+    /* round body */
+    ell(0, -58 - bob, 58, 48, fur);
+    ell(4, -48 - bob, 36, 30, belly);
+    /* tiny arms */
+    var wave = e.mode === "tell" ? Math.sin(time * 10) * 0.5 : Math.sin(e.walk) * 0.15;
+    ctx.save();
+    ctx.translate(-48, -62 - bob);
+    ctx.rotate(-0.6 + wave);
+    ell(0, 0, 16, 10, fur);
+    ctx.restore();
+    ctx.save();
+    ctx.translate(46, -58 - bob);
+    ctx.rotate(0.5 - wave);
+    ell(0, 0, 16, 10, fur);
+    ctx.restore();
+    /* head */
+    ctx.save();
+    ctx.translate(8, -108 - bob);
+    ell(0, 0, 40, 34, fur);
+    ell(-24, -26, 14, 14, fur);
+    ell(22, -28, 14, 14, fur);
+    ell(-24, -26, 7, 8, "#ffb7c8");
+    ell(22, -28, 7, 8, "#ffb7c8");
+    ell(10, 8, 22, 16, belly);
+    ell(26, 2, 9, 7, "#6b4638");
+    ell(24, 0, 3, 2.2, "#fff6ea");
+    /* big friendly eyes. They droop a little after each bounce, and open wide before a hop. */
+    var lid = e.mode === "tell" ? 0.15 : Math.min(0.72, e.hits * 0.22);
+    var eyeR = e.mode === "tell" ? 13 : 11;
+    var eyes = [[-12, -6], [14, -8]];
+    var ei;
+    for (ei = 0; ei < eyes.length; ei++) {
+      var ex = eyes[ei][0];
+      var ey = eyes[ei][1];
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(ex, ey, eyeR, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.fillStyle = "#fffdf8";
+      ctx.fillRect(ex - eyeR, ey - eyeR, eyeR * 2, eyeR * 2);
+      ell(ex + (ei === 0 ? 2 : -1), ey + 3, 4.2, 4.6, "#3b322c");
+      ell(ex + (ei === 0 ? 3.4 : 0.2), ey + 1.6, 1.3, 1.3, "#ffffff");
+      ctx.fillStyle = fur;
+      ctx.fillRect(ex - eyeR - 1, ey - eyeR - 1, eyeR * 2 + 2, eyeR * (0.35 + lid));
+      ctx.restore();
+    }
+    ctx.strokeStyle = "#6b4638";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(12, 12, 8, 0.15, Math.PI - 0.35);
+    ctx.stroke();
+    ell(2, 8, 6, 3.5, "rgba(255,140,160,0.5)");
+    ctx.restore();
+    ctx.restore();
+
+    var meterY = shape.top - 22;
+    drawBearMeter(x, meterY, e.hits);
+    if (e.mode === "tell") {
+      var pulse = 0.82 + 0.18 * Math.sin(time * 14);
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      ctx.fillStyle = "#fffdf8";
+      ctx.beginPath();
+      ctx.arc(x + e.dir * 8, meterY - 28, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(224, 112, 32, 0.7)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = "#e07020";
+      ctx.font = "bold 18px 'Trebuchet MS', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("!", x + e.dir * 8, meterY - 27);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
   function drawEnemy(e, px) {
     if (e.type === "pendulum") drawPendulum(e, px);
     else if (e.type === "wolf") drawWolf(e, px);
     else if (e.type === "hog") drawHog(e, px);
+    else if (e.type === "bear") drawBear(e, px);
     else drawBee(e, px);
   }
 
@@ -2494,19 +3000,63 @@
       return levelNum;
     },
     info: function () {
+      var b = findBear();
       return {
         state: state, level: levelNum, worldW: WORLD_W, score: score,
-        fox: { x: Math.round(fox.x), y: Math.round(fox.y) },
+        fox: { x: Math.round(fox.x), y: Math.round(fox.y), vy: Math.round(fox.vy) },
         platforms: platforms.length, items: items.length, enemies: enemies.length,
         checkpoints: checkpoints.length, activeCp: activeCp, hurt: hurt, invuln: invuln,
-        hurtCount: hurtCount, fallCount: fallCount, totalCollected: totalCollected, winKind: winKind
+        hurtCount: hurtCount, fallCount: fallCount, totalCollected: totalCollected, winKind: winKind,
+        music: audio.current || "",
+        boss: b ? {
+          mode: b.mode, hits: b.hits, x: Math.round(b.x),
+          lift: Math.round(b.lift || 0), crouch: Math.round((b.crouch || 0) * 100)
+        } : null
       };
     },
     setFox: function (x, y) {
       fox.x = x; fox.y = y; fox.vx = 0; fox.vy = 0;
       camX = clamp(x - GW * 0.38, 0, WORLD_W - GW);
     },
-    enemy: function (i) { var e = enemies[i]; return { type: e.type, x: e.x, y: e.y, mode: e.mode }; },
+    enemy: function (i) {
+      var e = enemies[i];
+      if (!e) return null;
+      return { type: e.type, x: e.x, y: e.y, mode: e.mode, hits: e.hits || 0, lift: Math.round(e.lift || 0) };
+    },
+    hold: function (left, right, jump) {
+      keys.left = !!left;
+      keys.right = !!right;
+      keys.jump = !!jump;
+    },
+    music: function () {
+      audioInit();
+      syncMusic();
+      var out = { started: !!audio.started, current: audio.current || "", muted: !!audio.muted };
+      if (audio.tracks) {
+        out.day = audio.tracks.day.targetGain;
+        out.boss = audio.tracks.boss.targetGain;
+        out.night = audio.tracks.night.targetGain;
+      }
+      return out;
+    },
+    peek: function () {
+      audioInit();
+      if (audio.ctx && audio.ctx.state === "suspended") audio.ctx.resume();
+      if (audio.master && !audio.tap) {
+        audio.tap = audio.ctx.createAnalyser();
+        audio.tap.fftSize = 2048;
+        audio.master.connect(audio.tap);
+      }
+      if (!audio.tap) return { maxJump: 0, state: "none" };
+      var buf = new Float32Array(audio.tap.fftSize);
+      audio.tap.getFloatTimeDomainData(buf);
+      var maxJump = 0;
+      for (var i = 1; i < buf.length; i++) {
+        var d = Math.abs(buf[i] - buf[i - 1]);
+        if (d > maxJump) maxJump = d;
+      }
+      return { maxJump: maxJump, state: audio.ctx.state, current: audio.current };
+    },
     invincible: function (v) { debugInv = !!v; },
     step: function (sec) {
       var n = Math.round(sec * 60);
