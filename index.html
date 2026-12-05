@@ -117,8 +117,8 @@
     196.00, 0, 130.81, 0
   ];
 
-  /* Slow music-box line over soft pads. Clearly not the day tune. */
-  var NIGHT_BEAT = 0.56;
+  /* Even slower lullaby: quiet music box, soft pads, rare cricket and owl. */
+  var NIGHT_BEAT = 0.78;
   var NIGHT_BOX = [
     783.99, 880.00, 987.77, 880.00,
     783.99, 659.25, 587.33, 659.25,
@@ -130,6 +130,21 @@
     [110.00, 130.81, 164.81],
     [174.61, 220.00, 261.63],
     [146.83, 174.61, 220.00]
+  ];
+
+  /* Bright dawn tune for the last level. Friendly, not loud. */
+  var DAWN_BEAT = 0.38;
+  var DAWN_MELODY = [
+    523.25, 659.25, 783.99, 659.25,
+    587.33, 698.46, 880.00, 783.99,
+    523.25, 659.25, 783.99, 880.00,
+    698.46, 659.25, 587.33, 523.25
+  ];
+  var DAWN_BASS = [
+    130.81, 0, 196.00, 0,
+    146.83, 0, 174.61, 0,
+    130.81, 0, 164.81, 0,
+    146.83, 0, 130.81, 0
   ];
 
   function audioInit() {
@@ -180,7 +195,8 @@
     var spec = [
       ["day", BEAT_DUR],
       ["boss", BOSS_BEAT],
-      ["night", NIGHT_BEAT]
+      ["night", NIGHT_BEAT],
+      ["dawn", DAWN_BEAT]
     ];
     for (var ti = 0; ti < spec.length; ti++) {
       var bus = audio.ctx.createGain();
@@ -275,21 +291,28 @@
 
   function playNightBeat(when, beat, dest) {
     var i = beat % NIGHT_BOX.length;
-    playTone(NIGHT_BOX[i], when, 0.48, "sine", 0.28, dest, 0.012, 0.40);
-    if (beat % 4 === 0) {
-      var chord = NIGHT_CHORDS[(beat / 4) % NIGHT_CHORDS.length];
+    playTone(NIGHT_BOX[i], when, 0.7, "sine", 0.16, dest, 0.04, 0.55);
+    if (beat % 8 === 0) {
+      var chord = NIGHT_CHORDS[(beat / 8) % NIGHT_CHORDS.length];
       for (var c = 0; c < chord.length; c++) {
-        playTone(chord[c], when, 2.35, "sine", 0.06, dest, 0.32, 0.7);
+        playTone(chord[c], when, 3.4, "sine", 0.035, dest, 0.5, 1.1);
       }
     }
-    if (beat % 16 === 6) {
-      playTone(1460, when, 0.06, "sine", 0.045, dest, 0.004, 0.045);
-      playTone(1280, when + 0.1, 0.06, "sine", 0.035, dest, 0.004, 0.045);
+    if (beat % 24 === 10) {
+      playTone(1460, when, 0.06, "sine", 0.028, dest, 0.004, 0.045);
+      playTone(1280, when + 0.14, 0.06, "sine", 0.022, dest, 0.004, 0.045);
     }
-    if (beat % 32 === 18) {
-      playTone(330, when, 0.26, "sine", 0.07, dest, 0.04, 0.16);
-      playTone(262, when + 0.34, 0.34, "sine", 0.06, dest, 0.05, 0.22);
+    if (beat % 48 === 30) {
+      playTone(330, when, 0.32, "sine", 0.045, dest, 0.06, 0.22);
+      playTone(262, when + 0.42, 0.4, "sine", 0.04, dest, 0.07, 0.28);
     }
+  }
+
+  function playDawnBeat(when, beat, dest) {
+    var i = beat % DAWN_MELODY.length;
+    playTone(DAWN_MELODY[i], when, 0.32, "sine", 0.26, dest, 0.03, 0.2);
+    if (DAWN_BASS[i]) playTone(DAWN_BASS[i], when, 0.4, "sine", 0.16, dest, 0.03, 0.22);
+    if (beat % 4 === 2) playTone(1174.66, when, 0.08, "sine", 0.05, dest, 0.01, 0.06);
   }
 
   function scheduleTrack(name) {
@@ -305,6 +328,7 @@
       var beat = tr.beat;
       if (name === "day") playDayBeat(when, beat, tr.bus);
       else if (name === "boss") playBossBeat(when, beat, tr.bus);
+      else if (name === "dawn") playDawnBeat(when, beat, tr.bus);
       else playNightBeat(when, beat, tr.bus);
       tr.nextNote += tr.beatDur;
       tr.beat += 1;
@@ -321,6 +345,7 @@
 
   function desiredTrack() {
     if (levelNum === 5) return "night";
+    if (levelNum >= 6) return "dawn";
     if (levelNum === 4 && curLevel && curLevel.arenaX != null && fox && fox.x >= curLevel.arenaX) {
       var bear = findBear();
       if (bear && bear.mode !== "sleep") return "boss";
@@ -336,7 +361,7 @@
     var first = audio.current === "";
     audio.current = name;
     var now = audio.ctx.currentTime;
-    var ids = ["day", "boss", "night"];
+    var ids = ["day", "boss", "night", "dawn"];
     for (var i = 0; i < ids.length; i++) {
       var id = ids[i];
       var tr = audio.tracks[id];
@@ -453,6 +478,20 @@
     }
   }
 
+  function sfxChirp() {
+    if (!audio.ctx) return;
+    var t = audio.ctx.currentTime;
+    playTone(1568, t, 0.07, "sine", 0.1, audio.sfxGain, 0.01, 0.05);
+    playTone(1975.5, t + 0.08, 0.1, "sine", 0.08, audio.sfxGain, 0.01, 0.07);
+  }
+
+  function sfxFlap() {
+    if (!audio.ctx) return;
+    var t = audio.ctx.currentTime;
+    playTone(494, t, 0.09, "sine", 0.14, audio.sfxGain, 0.01, 0.07);
+    playTone(659.25, t + 0.06, 0.12, "sine", 0.1, audio.sfxGain, 0.015, 0.08);
+  }
+
   /* Short happy chime as the den gate lifts. Quieter than the level-win fanfare. */
   function sfxDenOpen() {
     if (!audio.ctx) return;
@@ -540,7 +579,7 @@
 
   /* ---------- Levels ---------- */
   var TOTAL_ITEMS = 10;
-  var NUM_LEVELS = 5;
+  var NUM_LEVELS = 6;
   var TAU = Math.PI * 2;
 
   function gnd(x, w) { return { x: x, y: 456, w: w, h: 84, kind: "ground" }; }
@@ -658,30 +697,52 @@
         beard(5240, 5320)
       ]
     },
-    /* 5 - the enchanted forest: the busiest, with the shortest platforms */
+    /* 5 - calm night: only berries and acorns, then a friend by the den */
     {
-      seed: 4, worldW: 5200,
+      seed: 4, worldW: 4900,
+      fireflies: true,
       sky: { stops: ["#5a6ec8", "#a690d8", "#f0b8d0", "#f0d8b8"], stars: true,
              sun: { x: 820, y: 100, c1: "rgba(255, 246, 216, 0.95)", c2: "rgba(255, 240, 200, 0.4)", c3: "rgba(255, 240, 200, 0)", core: "#fff6d8" } },
       hillColors: ["#5f8f9a", "#557f8e", "#6a9aa6"],
       platforms: [
-        gnd(0, 560), flt(640, 400, 160, "log"), flt(880, 340, 150, "grass"), flt(1110, 280, 150, "grass"),
-        gnd(1370, 520), flt(1980, 390, 170, "log"), flt(2240, 320, 150, "grass"), gnd(2500, 620),
-        flt(3210, 370, 160, "grass"), flt(3470, 300, 150, "log"), gnd(3720, 560),
-        flt(4370, 380, 160, "grass"), gnd(4620, 580)
+        gnd(0, 900), gnd(1040, 860), flt(2000, 380, 320, "grass"),
+        gnd(2440, 900), flt(3460, 360, 300, "log"), gnd(3880, 1020)
       ],
       items: [
-        itm(410, 420, "berry"), itm(720, 358, "acorn"), itm(955, 298, "berry"), itm(1185, 238, "acorn"),
-        itm(1600, 360, "berry"), itm(2060, 348, "acorn"), itm(2830, 360, "berry"), itm(3290, 328, "acorn"),
-        itm(3545, 258, "berry"), itm(4450, 338, "acorn")
+        itm(420, 420, "berry"), itm(780, 420, "acorn"), itm(1280, 420, "berry"), itm(1680, 420, "acorn"),
+        itm(2140, 340, "berry"), itm(2700, 420, "acorn"), itm(3100, 420, "berry"), itm(3580, 320, "acorn"),
+        itm(4200, 420, "berry"), itm(4520, 420, "acorn")
       ],
-      den: { x: 5040, y: 456, w: 130, h: 90 },
-      checkpoints: [cpd(1390, 456), cpd(2520, 456), cpd(3740, 456), cpd(4640, 456)],
-      enemies: [
-        hogd(1480, 1720, 0.3), beed(2315, 235, 70, 25, 3.6, 0.5), wolfd(2620, 2980, 0.4),
-        pend(3950, 4.0, 0.3), hogd(4150, 4250, 0.5), beed(4450, 255, 55, 25, 3.8, 1.5),
-        wolfd(4700, 4900, 0.2)
-      ]
+      den: { x: 4680, y: 456, w: 130, h: 90 },
+      checkpoints: [cpd(1100, 456), cpd(2600, 456), cpd(4000, 456)],
+      enemies: []
+    },
+    /* 6 - dawn with Pipo: double jump, a few gentle animals, then the den */
+    {
+      seed: 5, worldW: 5500,
+      sky: { stops: ["#f7b07a", "#ffd7a8", "#fff1c4", "#c8e6a0"],
+             sun: { x: 180, y: 120, c1: "rgba(255, 214, 140, 0.95)", c2: "rgba(255, 170, 90, 0.4)", c3: "rgba(255, 170, 90, 0)", core: "#ffe08a" } },
+      hillColors: ["#8fbe72", "#7eb068", "#a4cc84"],
+      platforms: [
+        gnd(0, 700),
+        flt(810, 340, 260, "grass"),
+        flt(1170, 150, 240, "grass"),
+        gnd(1500, 800),
+        flt(2430, 360, 280, "log"),
+        flt(3010, 300, 260, "grass"),
+        gnd(3400, 700),
+        flt(4200, 250, 260, "grass"),
+        gnd(4600, 900)
+      ],
+      items: [
+        itm(320, 420, "berry"), itm(900, 300, "acorn"), itm(1260, 110, "berry"),
+        itm(1750, 420, "acorn"), itm(2100, 420, "berry"), itm(2550, 320, "acorn"),
+        itm(3120, 260, "berry"), itm(3700, 420, "acorn"), itm(4300, 210, "berry"),
+        itm(5000, 420, "acorn")
+      ],
+      den: { x: 5200, y: 456, w: 130, h: 90 },
+      checkpoints: [cpd(560, 456), cpd(1600, 456), cpd(3500, 456), cpd(4680, 456)],
+      enemies: [wolfd(1680, 2100, 0.2), wolfd(4880, 5120, 0.35)]
     }
   ];
 
@@ -695,6 +756,7 @@
   var collectibleDefs = [];
   var den = { x: 0, y: 456, w: 130, h: 90 };
   var flowers = [];
+  var fireflies = [];
   var mushrooms = [];
   var bushes = [];
   var trees = [];
@@ -707,6 +769,7 @@
     function hh(n) { return hash(n + off); }
     var i, p, n, k, t;
     flowers = []; mushrooms = []; bushes = []; trees = []; farTrees = []; hills = []; clouds = [];
+    fireflies = [];
     for (i = 0; i < 7; i++) {
       clouds.push({
         x: 80 + i * 620 + hh(i + 3) * 180,
@@ -800,6 +863,16 @@
         bushes.push({ x: p.x + p.w * 0.7, y: p.y, s: 0.55 });
       }
     }
+    if (L.fireflies) {
+      for (i = 0; i < 18; i++) {
+        fireflies.push({
+          x: 80 + hh(i + 800) * (L.worldW - 160),
+          y: 80 + hh(i + 820) * 260,
+          phase: hh(i + 840) * Math.PI * 2,
+          s: 0.6 + hh(i + 860) * 0.8
+        });
+      }
+    }
   }
 
   /* ---------- Game state ---------- */
@@ -816,6 +889,11 @@
   var bannerT = 0;
   var denOpen = 1;
   var denHint = 0;
+  var meetT = -1;
+  var hintT = 0;
+  var viewBump = 0;
+  var airJumps = 0;
+  var bird = { x: 200, y: 380, flap: 0, chirp: 3 };
   var winKind = "level";
   var winBaseY = 456;
   var totalCollected = 0;
@@ -877,6 +955,12 @@
     confetti = [];
     particles = [];
     winTimer = 0;
+    airJumps = 0;
+    meetT = -1;
+    viewBump = 0;
+    bird.x = 200;
+    bird.y = 380;
+    bird.chirp = 3.2;
     if (!keepKeys) {
       keys.left = false;
       keys.right = false;
@@ -899,6 +983,7 @@
     enemies = curLevel.enemies.map(makeEnemy);
     denOpen = n === 4 ? 0 : 1;
     denHint = 0;
+    hintT = n === 6 ? 6.4 : 0;
     resetLevel(keepKeys);
     updateEnemies(0);
     syncMusic();
@@ -946,6 +1031,7 @@
       e.y = d.y; e.dir = 1; e.mode = "walk"; e.t = 1.15;
       e.walk = 0; e.boing = 0; e.hits = 0;
       e.lift = 0; e.liftV = 0; e.crouch = 0; e.turn = false; e.dust = 0.2;
+      e.landT = 0; e.sleepT = 0;
       e.zx = e.x; e.zone = 360;
     } else {
       e.x = d.cx; e.y = d.cy; e.dir = 1;
@@ -974,6 +1060,7 @@
     e.mode = "sleep";
     e.hits = BOSS_HITS;
     e.liftV = 0;
+    e.sleepT = 0;
     sfxBossSleep();
     sfxDenOpen();
     spawnSparkle(den.x + den.w / 2, den.y - 36);
@@ -983,9 +1070,11 @@
   function updateBear(e, dt) {
     var d = e.d;
     if (e.boing > 0) e.boing -= dt;
+    if (e.landT > 0) e.landT -= dt;
     if (e.mode === "sleep") {
       e.crouch += (1 - e.crouch) * Math.min(1, dt * 3);
       e.lift += (0 - e.lift) * Math.min(1, dt * 4);
+      e.sleepT = Math.min(1.4, (e.sleepT || 0) + dt);
       e.zx = e.x;
       return;
     }
@@ -1030,11 +1119,17 @@
         e.crouch = 0.45;
         e.mode = "walk";
         e.t = 1.35;
+        e.landT = 0.22;
+        viewBump = 3.4;
         if (e.turn) { e.dir = -e.dir; e.turn = false; }
-        particles.push({
-          x: e.x, y: e.y - 2, vx: 0, vy: -16,
-          life: 0.28, max: 0.28, color: "rgba(255,236,210,0.85)", r: 10
-        });
+        var puff;
+        for (puff = 0; puff < 5; puff++) {
+          particles.push({
+            x: e.x + rand(-18, 18), y: e.y - 2,
+            vx: rand(-50, 50), vy: rand(-70, -16),
+            life: 0.36, max: 0.36, color: "rgba(255,236,210,0.9)", r: rand(3, 7)
+          });
+        }
       }
     }
     e.zx = e.x;
@@ -1242,7 +1337,78 @@
     }
   }
 
+  function spawnFeathers(x, y) {
+    var i;
+    for (i = 0; i < 6; i++) {
+      particles.push({
+        x: x, y: y,
+        vx: rand(-90, 90), vy: rand(-50, 30),
+        life: 0.55, max: 0.55,
+        color: i % 2 ? "#9fd7ff" : "#fff6d8",
+        r: rand(2.2, 4.2), feather: true
+      });
+    }
+  }
+
+  function spawnHeart(x, y) {
+    particles.push({
+      x: x, y: y,
+      vx: rand(-24, 24), vy: rand(-55, -20),
+      life: 0.95, max: 0.95,
+      color: "#ff7aa2", r: 6, heart: true
+    });
+  }
+
+  function finishLevel() {
+    if (state !== "play") return;
+    state = "win";
+    winTimer = 0;
+    winBaseY = fox.y;
+    totalCollected += score;
+    if (levelNum >= NUM_LEVELS) {
+      winKind = "final";
+      sfxFinal();
+      spawnConfetti();
+      spawnConfetti();
+    } else {
+      winKind = "level";
+      sfxWin();
+      spawnConfetti();
+    }
+  }
+
+  function updateMeet(dt) {
+    meetT += dt;
+    if (Math.floor(meetT * 4) !== Math.floor((meetT - dt) * 4)) {
+      spawnHeart(fox.x + 10, fox.y - 40);
+      spawnHeart(den.x + 30, den.y - 90);
+    }
+    if (meetT > 4.6) finishLevel();
+  }
+
+  function updateBird(dt) {
+    if (levelNum < 6 || meetT >= 0) return;
+    bird.flap += dt * 14;
+    var tx = fox.x - fox.dir * 48;
+    var ty = fox.y - 56 + Math.sin(time * 4.2) * 7;
+    bird.x += (tx - bird.x) * Math.min(1, dt * 7);
+    bird.y += (ty - bird.y) * Math.min(1, dt * 7);
+    bird.chirp -= dt;
+    if (bird.chirp <= 0) {
+      bird.chirp = 4.8 + rand(0, 2.5);
+      sfxChirp();
+    }
+  }
+
   function stepPlay(dt) {
+    if (hintT > 0) hintT -= dt;
+    if (viewBump > 0) viewBump = Math.max(0, viewBump - dt * 16);
+    if (meetT >= 0) {
+      updateMeet(dt);
+      updateParticles(dt);
+      updateCamera(dt);
+      return;
+    }
     updateFox(dt);
     updateEnemies(dt);
     updateCheckpoints(dt);
@@ -1252,6 +1418,7 @@
     updateParticles(dt);
     updateDenGate(dt);
     updateWin(dt);
+    updateBird(dt);
     updateCamera(dt);
     syncMusic();
   }
@@ -1381,17 +1548,29 @@
     if (jumpPressed) jumpBuffer = JUMP_BUFFER;
     else jumpBuffer -= dt;
 
-    if (fox.onGround) coyote = COYOTE_TIME;
-    else coyote -= dt;
+    if (fox.onGround) {
+      coyote = COYOTE_TIME;
+      airJumps = 0;
+    } else coyote -= dt;
 
-    if (jumpBuffer > 0 && coyote > 0) {
+    if (jumpBuffer > 0 && coyote > 0 && hurt <= 0) {
       fox.vy = JUMP_VEL;
       fox.onGround = false;
       coyote = 0;
       jumpBuffer = 0;
+      airJumps = 0;
       fox.squashX = 0.72;
       fox.squashY = 1.32;
       sfxJump();
+    } else if (jumpPressed && hurt <= 0 && !fox.onGround && coyote <= 0 && levelNum >= 6 && airJumps < 1) {
+      fox.vy = JUMP_VEL * 0.9;
+      fox.onGround = false;
+      jumpBuffer = 0;
+      airJumps = 1;
+      fox.squashX = 0.68;
+      fox.squashY = 1.36;
+      sfxFlap();
+      spawnFeathers(fox.x, fox.y - 18);
     }
 
     fox.vy += GRAVITY * dt;
@@ -1551,20 +1730,17 @@
       return;
     }
     if (atDen) {
-      state = "win";
-      winTimer = 0;
-      winBaseY = fox.y;
-      totalCollected += score;
-      if (levelNum >= NUM_LEVELS) {
-        winKind = "final";
-        sfxFinal();
-        spawnConfetti();
-        spawnConfetti();
-      } else {
-        winKind = "level";
-        sfxWin();
-        spawnConfetti();
+      if (levelNum === 5 && meetT < 0) {
+        meetT = 0;
+        fox.vx = 0;
+        fox.vy = 0;
+        sfxChirp();
+        spawnHeart(fox.x, fox.y - 36);
+        spawnHeart(den.x + 24, den.y - 84);
+        return;
       }
+      if (meetT >= 0) return;
+      finishLevel();
     }
   }
 
@@ -1574,7 +1750,7 @@
       p = particles[i];
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      p.vy += 280 * dt;
+      p.vy += (p.feather || p.heart ? 36 : 280) * dt;
       p.life -= dt;
       if (p.life <= 0) particles.splice(i, 1);
     }
@@ -2220,9 +2396,23 @@
       a = p.life / p.max;
       ctx.globalAlpha = a;
       ctx.fillStyle = p.color;
-      ctx.beginPath();
-      ctx.arc(p.x - px, p.y, p.r * a, 0, Math.PI * 2);
-      ctx.fill();
+      if (p.heart) {
+        var hx = p.x - px;
+        var hy = p.y;
+        ctx.beginPath();
+        ctx.arc(hx - 3.2, hy - 2, 3.6, 0, Math.PI * 2);
+        ctx.arc(hx + 3.2, hy - 2, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(hx - 6.2, hy);
+        ctx.lineTo(hx, hy + 7);
+        ctx.lineTo(hx + 6.2, hy);
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.arc(p.x - px, p.y, p.r * a, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.globalAlpha = 1;
   }
@@ -2678,10 +2868,21 @@
     var belly = "#fff3dd";
     var sx = 1;
     var sy = shape.scale;
+    if (e.mode === "hop") {
+      var rise = e.liftV > 0 ? Math.min(1, e.liftV / 400) : 0;
+      var fall = e.liftV < 0 ? Math.min(1, -e.liftV / 420) : 0;
+      sx = 1 - 0.14 * rise + 0.05 * fall;
+      sy = shape.scale * (1 + 0.22 * rise);
+    }
+    if (e.landT > 0) {
+      var lk = e.landT / 0.22;
+      sx *= 1 + 0.18 * lk;
+      sy *= 1 - 0.16 * lk;
+    }
     if (e.boing > 0) {
       var q = e.boing / 0.45;
-      sx = 1 + 0.18 * q;
-      sy = shape.scale * (1 - 0.16 * q);
+      sx *= 1 + 0.12 * q;
+      sy *= 1 - 0.1 * q;
     }
     ctx.save();
     /* landing shadow: wider when it crouches, smaller while it is up */
@@ -2690,34 +2891,68 @@
     ctx.globalAlpha = 1;
 
     if (asleep) {
+      var st = Math.min(1, (e.sleepT || 0) / 0.7);
+      var breath = 1 + Math.sin(time * 1.7) * 0.045 * st;
       ctx.save();
       ctx.translate(x, e.y);
-      ctx.scale(e.dir, 1);
-      ell(0, -16, 78, 22, fur);
-      ell(6, -20, 48, 14, belly);
-      ell(-62, -8, 16, 8, dark);
-      ell(58, -8, 14, 7, dark);
+      ctx.scale(e.dir * breath, breath);
+      if (st < 0.85) {
+        var yawn = Math.sin(Math.min(1, st * 1.3) * Math.PI);
+        ctx.save();
+        ctx.globalAlpha = 1 - st;
+        ctx.translate(10, -78 + st * 36);
+        ctx.rotate(st * 0.8);
+        ell(0, 0, 34, 28, fur);
+        ell(-18, -20, 11, 11, fur);
+        ell(16, -20, 11, 11, fur);
+        ctx.strokeStyle = "#5a4034";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(-6, -2, 6, 0.15 * Math.PI, 0.9 * Math.PI);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(10, -2, 5.5, 0.15 * Math.PI, 0.9 * Math.PI);
+        ctx.stroke();
+        ell(4, 10, 7, 4 + yawn * 7, "#6b4638");
+        ell(-8, 6, 5, 3, "rgba(255,150,170,0.55)");
+        ctx.restore();
+      }
+      ctx.globalAlpha = 0.25 + 0.75 * st;
+      ell(8, -20, 72, 26, fur);
+      ell(12, -26, 44, 15, belly);
+      ell(-46, -12, 15, 8, dark);
+      ell(42, -10, 13, 7, dark);
       ctx.save();
-      ctx.translate(70, -28);
-      ell(0, 0, 26, 22, fur);
-      ell(-16, -16, 10, 10, fur);
-      ell(14, -16, 10, 10, fur);
-      ell(-16, -16, 5, 6, "#ffb7c8");
-      ell(14, -16, 5, 6, "#ffb7c8");
-      ell(8, 2, 16, 11, belly);
-      ell(18, -2, 7, 5.5, "#6b4638");
+      ctx.translate(-52, -34);
+      ell(0, 0, 28, 24, fur);
+      ell(-14, -18, 11, 11, fur);
+      ell(12, -18, 11, 11, fur);
+      ell(-14, -18, 5.5, 6.5, "#ffb7c8");
+      ell(12, -18, 5.5, 6.5, "#ffb7c8");
+      ctx.fillStyle = "#7eb6f0";
+      ctx.beginPath();
+      ctx.moveTo(-6, -14);
+      ctx.lineTo(8, -14);
+      ctx.quadraticCurveTo(30, -30, 16, -44);
+      ctx.quadraticCurveTo(0, -30, -6, -14);
+      ctx.fill();
+      ell(18, -42, 5, 5, "#fff8ee");
       ctx.strokeStyle = "#5a4034";
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.arc(-2, -4, 7, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.arc(-6, -1, 6.5, 0.12 * Math.PI, 0.88 * Math.PI);
       ctx.stroke();
       ctx.beginPath();
-      ctx.arc(12, -4, 6, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.arc(10, -1, 6, 0.12 * Math.PI, 0.88 * Math.PI);
       ctx.stroke();
       ctx.beginPath();
-      ctx.arc(10, 6, 7, 0.2, Math.PI - 0.4);
+      ctx.arc(2, 10, 5.5, 0.2, Math.PI - 0.4);
       ctx.stroke();
-      ell(4, 6, 5, 3, "rgba(255,140,160,0.55)");
+      ell(-12, 8, 6, 3.2, "rgba(255,150,170,0.62)");
+      ell(14, 7, 5, 2.8, "rgba(255,150,170,0.55)");
+      var bub = (time * 0.42) % 1;
+      ctx.globalAlpha = (0.25 + 0.75 * st) * (bub < 0.8 ? 0.45 + bub * 0.5 : (1 - bub) * 3);
+      ell(18, 8, 3 + bub * 8, 3 + bub * 7, "rgba(190, 232, 255, 0.9)");
       ctx.restore();
       ctx.restore();
       ctx.save();
@@ -2725,14 +2960,20 @@
       ctx.textBaseline = "middle";
       var zi;
       for (zi = 0; zi < 3; zi++) {
-        var phz = (time * 0.7 + zi * 0.33) % 1;
-        ctx.globalAlpha = 1 - phz;
+        var phz = (time * 0.42 + zi * 0.33) % 1;
+        var zx = x - 10 + phz * 28;
+        var zy = e.y - 86 - phz * 52;
+        ctx.globalAlpha = (1 - phz) * st;
+        ctx.fillStyle = "rgba(255,255,255,0.92)";
+        ctx.beginPath();
+        ctx.arc(zx, zy, 11 + phz * 5, 0, Math.PI * 2);
+        ctx.fill();
         ctx.fillStyle = "#5a6ea8";
-        ctx.font = "bold " + Math.round(16 + phz * 10) + "px 'Trebuchet MS', system-ui, sans-serif";
-        ctx.fillText("z", x + 24 + phz * 18, e.y - 70 - phz * 28);
+        ctx.font = "bold " + Math.round(13 + phz * 6) + "px 'Trebuchet MS', system-ui, sans-serif";
+        ctx.fillText(zi === 1 ? "z" : "Z", zx, zy + 1);
       }
       ctx.restore();
-      drawBearMeter(x, e.y - 96, BOSS_HITS);
+      drawBearMeter(x, e.y - 124, BOSS_HITS);
       ctx.restore();
       return;
     }
@@ -2747,32 +2988,34 @@
     /* round body */
     ell(0, -58 - bob, 58, 48, fur);
     ell(4, -48 - bob, 36, 30, belly);
-    /* tiny arms */
+    /* tiny arms — up and happy while hopping */
     var wave = e.mode === "tell" ? Math.sin(time * 10) * 0.5 : Math.sin(e.walk) * 0.15;
+    var armUp = e.mode === "hop" ? -1.25 : 0;
+    var earHop = e.mode === "hop" ? Math.sin(time * 16) * 5 : 0;
     ctx.save();
     ctx.translate(-48, -62 - bob);
-    ctx.rotate(-0.6 + wave);
+    ctx.rotate(-0.6 + wave + armUp);
     ell(0, 0, 16, 10, fur);
     ctx.restore();
     ctx.save();
     ctx.translate(46, -58 - bob);
-    ctx.rotate(0.5 - wave);
+    ctx.rotate(0.5 - wave - armUp);
     ell(0, 0, 16, 10, fur);
     ctx.restore();
     /* head */
     ctx.save();
-    ctx.translate(8, -108 - bob);
+    ctx.translate(8, -108 - bob - (e.mode === "hop" ? 6 : 0));
     ell(0, 0, 40, 34, fur);
-    ell(-24, -26, 14, 14, fur);
-    ell(22, -28, 14, 14, fur);
+    ell(-24, -26 - earHop, 14, 14, fur);
+    ell(22, -28 - earHop * 0.8, 14, 14, fur);
     ell(-24, -26, 7, 8, "#ffb7c8");
     ell(22, -28, 7, 8, "#ffb7c8");
     ell(10, 8, 22, 16, belly);
     ell(26, 2, 9, 7, "#6b4638");
     ell(24, 0, 3, 2.2, "#fff6ea");
     /* big friendly eyes. They droop a little after each bounce, and open wide before a hop. */
-    var lid = e.mode === "tell" ? 0.15 : Math.min(0.72, e.hits * 0.22);
-    var eyeR = e.mode === "tell" ? 13 : 11;
+    var lid = e.mode === "hop" ? 0.05 : (e.mode === "tell" ? 0.15 : Math.min(0.72, e.hits * 0.22));
+    var eyeR = e.mode === "hop" ? 12.5 : (e.mode === "tell" ? 13 : 11);
     var eyes = [[-12, -6], [14, -8]];
     var ei;
     for (ei = 0; ei < eyes.length; ei++) {
@@ -2980,6 +3223,146 @@
     ctx.fillText("Apanhaste " + totalCollected + " de " + (TOTAL_ITEMS * NUM_LEVELS) + "!", GW / 2, 322);
   }
 
+  function drawFireflies(px) {
+    var i, f, tw, x, y;
+    for (i = 0; i < fireflies.length; i++) {
+      f = fireflies[i];
+      x = f.x - px * 0.92;
+      y = f.y + Math.sin(time * 1.4 + f.phase) * 10;
+      if (x < -20 || x > GW + 20) continue;
+      tw = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(time * 3 + f.phase));
+      ctx.globalAlpha = 0.35 * tw;
+      ctx.fillStyle = "#fff4b0";
+      ctx.beginPath();
+      ctx.arc(x, y, 8 * f.s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 0.9 * tw;
+      ctx.fillStyle = "#fffce4";
+      ctx.beginPath();
+      ctx.arc(x, y, 2.2 * f.s, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawBirdAt(x, y, flap, perch) {
+    var wing = perch ? 0.15 : Math.sin(flap) * 0.7;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = "rgba(120, 190, 230, 0.9)";
+    ctx.save();
+    ctx.rotate(-0.5 - wing);
+    ctx.beginPath();
+    ctx.ellipse(-2, -2, 11, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
+    ctx.rotate(0.4 + wing);
+    ctx.beginPath();
+    ctx.ellipse(2, -1, 10, 4.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = "#5eb7ef";
+    ctx.beginPath();
+    ctx.ellipse(0, 2, 9, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#fff8ee";
+    ctx.beginPath();
+    ctx.ellipse(1, 4, 4.5, 3.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#3aa0e0";
+    ctx.beginPath();
+    ctx.arc(6, -2, 5.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#243044";
+    ctx.beginPath();
+    ctx.arc(7.4, -2.4, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#ffb15a";
+    ctx.beginPath();
+    ctx.moveTo(10, -1);
+    ctx.lineTo(16, 0.5);
+    ctx.lineTo(10, 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawCompanion(px) {
+    if (levelNum < 5) return;
+    if (levelNum === 5) {
+      var nx = den.x + 8 - px;
+      var ny = den.y - 6;
+      ctx.fillStyle = "#8d5a32";
+      roundRectPath(ctx, nx - 4, ny - 54, 6, 52, 2);
+      ctx.fill();
+      ctx.fillStyle = "#c9843c";
+      ctx.beginPath();
+      ctx.ellipse(nx + 10, ny - 52, 22, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#e7c27a";
+      ctx.beginPath();
+      ctx.ellipse(nx + 10, ny - 50, 12, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      var bx = nx + 10;
+      var by = ny - 64;
+      if (meetT >= 0) {
+        var k = Math.min(1, meetT / 1.1);
+        bx = nx + 10 + (fox.x + 28 - px - (nx + 10)) * k * 0.45;
+        by = ny - 64 + Math.sin(time * 7) * 5 * k;
+      }
+      drawBirdAt(bx, by, meetT >= 0 ? time * 16 : time * 3, meetT < 0.3);
+      return;
+    }
+    drawBirdAt(bird.x - px, bird.y, bird.flap, false);
+  }
+
+  function drawMeetBubble() {
+    if (meetT < 0) return;
+    var a = Math.min(1, meetT / 0.25);
+    if (meetT > 4.1) a = Math.max(0, (4.6 - meetT) / 0.5);
+    var text = "Olá! Eu sou o Pipo. Posso ir contigo?";
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.font = "bold 20px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    var w = Math.min(620, ctx.measureText(text).width + 36);
+    var x = GW / 2;
+    var y = 86;
+    ctx.fillStyle = "rgba(255,255,255,0.96)";
+    roundRectPath(ctx, x - w / 2, y - 22, w, 44, 18);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(90, 170, 220, 0.7)";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.fillStyle = "#24557a";
+    ctx.fillText(text, x, y + 1);
+    ctx.restore();
+  }
+
+  function drawJumpHint() {
+    if (hintT <= 0 || levelNum < 6) return;
+    var a = hintT > 0.4 ? 1 : hintT / 0.4;
+    var text = "Carrega outra vez no salto no ar – o Pipo ajuda-te!";
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, a);
+    ctx.font = "bold 18px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    var w = ctx.measureText(text).width + 32;
+    var x = GW / 2;
+    var y = 210;
+    ctx.fillStyle = "rgba(255,255,255,0.95)";
+    roundRectPath(ctx, x - w / 2, y - 18, w, 36, 16);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(224, 112, 32, 0.45)";
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.fillStyle = "#2a4a20";
+    ctx.fillText(text, x, y + 1);
+    ctx.restore();
+  }
+
   function drawWorld(px) {
     drawSky();
 
@@ -2993,6 +3376,7 @@
     for (i = 0; i < farTrees.length; i++) {
       drawFarTree(farTrees[i], px * 0.32);
     }
+    if (levelNum === 5) drawFireflies(px);
 
     /* mid trees slightly behind platforms */
     for (i = 0; i < trees.length; i++) {
@@ -3030,6 +3414,7 @@
     }
 
     drawDenGate(px);
+    drawCompanion(px);
     drawParticles(px);
     if (invuln > 0 && Math.floor(time * 12) % 2 === 0) ctx.globalAlpha = 0.4;
     drawFoxAt(px, fox.x);
@@ -3113,7 +3498,10 @@
       drawFoxAt(0, fox.x);
     } else if (state === "play") {
       stepPlay(dt);
+      ctx.save();
+      if (viewBump > 0) ctx.translate(0, Math.sin(time * 48) * viewBump);
       drawWorld(camX);
+      ctx.restore();
       if (flash > 0) {
         ctx.fillStyle = "rgba(255,255,255," + (Math.min(1, flash / 0.35) * 0.55).toFixed(2) + ")";
         ctx.fillRect(0, 0, GW, GH);
@@ -3121,6 +3509,8 @@
       drawScore();
       drawLevelTag();
       drawLevelBanner();
+      drawJumpHint();
+      drawMeetBubble();
     } else if (state === "win") {
       var finalWin = winKind === "final";
       winTimer += dt;
@@ -3176,6 +3566,9 @@
         hurtCount: hurtCount, fallCount: fallCount, totalCollected: totalCollected, winKind: winKind,
         denOpen: Math.round(denOpen * 100),
         denHint: denHint > 0.05,
+        meet: meetT,
+        airJumps: airJumps,
+        doubleJump: levelNum >= 6,
         music: audio.current || "",
         boss: b ? {
           mode: b.mode, hits: b.hits, x: Math.round(b.x),
