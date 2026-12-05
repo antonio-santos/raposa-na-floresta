@@ -1,6 +1,6 @@
 # A Raposa na Floresta
 
-Jogo de plataformas para crianças de 6 anos. Uma raposa corre pela floresta ao longo de 6 níveis, apanha bagas e bolotas e tem de chegar à toca. No nível 5 encontra o Pipo, um passarinho azul, e no nível 6 ele ajuda-a a dar um segundo salto.
+Jogo de plataformas para crianças de 6 anos. A raposinha Lila corre pela floresta ao longo de 6 níveis, apanha bagas e bolotas e tem de chegar à toca. No nível 5 encontra o Pipo, um passarinho azul, e no nível 6 ele ajuda-a a dar um segundo salto.
 
 ## Controlos
 
@@ -11,7 +11,7 @@ Jogo de plataformas para crianças de 6 anos. Uma raposa corre pela floresta ao 
 
 ## Como jogar
 
-Abrir `index.html` no browser.
+Abrir `index.html` no browser. Na primeira vez, a história da Lila aparece antes do nível 1. No ecrã inicial, o botão História deixa ver outra vez.
 
 ![Ecrã de título de A Raposa na Floresta](screenshots/screenshot.png)
 

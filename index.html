@@ -344,6 +344,7 @@
   }
 
   function desiredTrack() {
+    if (state === "story") return "day";
     if (levelNum === 5) return "night";
     if (levelNum >= 6) return "dawn";
     if (levelNum === 4 && curLevel && curLevel.arenaX != null && fox && fox.x >= curLevel.arenaX) {
@@ -476,6 +477,13 @@
     for (var i = 0; i < notes.length; i++) {
       playTone(notes[i], t + i * 0.22, 0.42, "sine", 0.22, audio.sfxGain, 0.04, 0.28);
     }
+  }
+
+  function sfxPage() {
+    if (!audio.ctx) return;
+    var t = audio.ctx.currentTime;
+    playTone(494, t, 0.07, "sine", 0.07, audio.sfxGain, 0.01, 0.05);
+    playTone(740, t + 0.05, 0.12, "sine", 0.05, audio.sfxGain, 0.015, 0.09);
   }
 
   function sfxChirp() {
@@ -1478,12 +1486,20 @@
     if (state !== "title") return;
     audioInit();
     totalCollected = 0;
+    if (levelNum === 1 && !storyWasSeen()) {
+      beginStory("intro");
+      return;
+    }
     loadLevel(levelNum);
     state = "play";
   }
 
   window.addEventListener("keydown", function (e) {
-    if (isNavKey(e)) e.preventDefault();
+    if (isNavKey(e) || e.code === "Enter" || e.key === "Enter") e.preventDefault();
+    if (state === "story") {
+      if (e.code === "Space" || e.code === "Enter" || e.key === " " || e.key === "Enter") storyAdvance();
+      return;
+    }
     if (state === "title") {
       startFromTitle();
       return;
@@ -1506,7 +1522,17 @@
       toggleMute();
       return;
     }
-    if (state === "title") startFromTitle();
+    if (state === "story") {
+      onStoryPointer(e);
+      return;
+    }
+    if (state === "title") {
+      if (hitBox(e, 18, 16, 156, 40)) {
+        beginStory("replay");
+        return;
+      }
+      startFromTitle();
+    }
   });
   window.addEventListener("touchstart", function (e) {
     if (isMuteHit(e)) {
@@ -1514,8 +1540,17 @@
       toggleMute();
       return;
     }
+    if (state === "story") {
+      e.preventDefault();
+      onStoryPointer(e);
+      return;
+    }
     if (state === "title") {
       e.preventDefault();
+      if (hitBox(e, 18, 16, 156, 40)) {
+        beginStory("replay");
+        return;
+      }
       startFromTitle();
     }
   }, { passive: false });
@@ -2528,17 +2563,31 @@
     ctx.font = "bold 52px 'Trebuchet MS', 'Segoe UI', 'Comic Sans MS', system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("A Raposa na Floresta", GW / 2, 118);
+    ctx.fillText("A Raposa na Floresta", GW / 2, 112);
+
+    ctx.fillStyle = "#e07020";
+    ctx.font = "bold 26px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText("A aventura da Lila", GW / 2, 158);
 
     ctx.fillStyle = "#5a7a4a";
-    ctx.font = "24px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText("Carrega numa tecla para começar", GW / 2, 172);
+    ctx.font = "22px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText("Carrega numa tecla para começar", GW / 2, 196);
 
-    drawControlsHint(GW / 2, 230);
+    drawControlsHint(GW / 2, 248);
 
     ctx.fillStyle = "#6a8a5a";
     ctx.font = "18px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText("Andar com as setas  •  Saltar com ↑ ou espaço", GW / 2, 310);
+    ctx.fillText("Andar com as setas  •  Saltar com ↑ ou espaço", GW / 2, 318);
+
+    ctx.fillStyle = "rgba(255,255,255,0.95)";
+    roundRectPath(ctx, 18, 16, 156, 40, 16);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(80, 140, 70, 0.55)";
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.fillStyle = "#2a4a20";
+    ctx.font = "bold 18px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText("História", 96, 37);
 
     if (levelNum > 1) {
       ctx.fillStyle = "#e07020";
@@ -3162,7 +3211,7 @@
     ctx.font = "bold 58px 'Trebuchet MS', 'Segoe UI', 'Comic Sans MS', system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("Muito bem!", GW / 2, 190);
+    ctx.fillText("Boa, Lila!", GW / 2, 190);
 
     ctx.fillStyle = "#2a4a20";
     ctx.font = "bold 32px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
@@ -3204,11 +3253,11 @@
     ctx.textBaseline = "middle";
     ctx.fillStyle = "#e07020";
     ctx.font = "bold 66px 'Trebuchet MS', 'Segoe UI', 'Comic Sans MS', system-ui, sans-serif";
-    ctx.fillText("Parabéns!", GW / 2, 100);
+    ctx.fillText("Boa, Lila!", GW / 2, 100);
 
     ctx.fillStyle = "#2a4a20";
-    ctx.font = "bold 38px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText("Terminaste a floresta!", GW / 2, 167);
+    ctx.font = "bold 34px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText("Terminaste a floresta!", GW / 2, 162);
 
     for (var i = 0; i < 5; i++) {
       var sy = 236 - Math.abs(Math.sin(winTimer * 3 + i * 0.6)) * 14;
@@ -3320,7 +3369,7 @@
     if (meetT < 0) return;
     var a = Math.min(1, meetT / 0.25);
     if (meetT > 4.1) a = Math.max(0, (4.6 - meetT) / 0.5);
-    var text = "Olá! Eu sou o Pipo. Posso ir contigo?";
+    var text = "Olá, Lila! Eu sou o Pipo. Posso ir contigo?";
     ctx.save();
     ctx.globalAlpha = a;
     ctx.font = "bold 20px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
@@ -3472,6 +3521,302 @@
   window.addEventListener("resize", resize);
   resize();
 
+  /* ---------- Storybook ---------- */
+  var STORY = [
+    {
+      text: "Era uma vez uma raposinha chamada Lila, que vivia numa floresta muito bonita.",
+      lines: ["Era uma vez uma raposinha chamada Lila,", "que vivia numa floresta muito bonita."]
+    },
+    {
+      text: "Um dia, o vento forte soprou e espalhou as bagas e as bolotas que ela tinha guardado para o inverno!",
+      lines: ["Um dia, o vento forte soprou e espalhou as bagas", "e as bolotas que ela tinha guardado para o inverno!"]
+    },
+    {
+      text: "A Lila decidiu ir apanhá-las todas pela floresta fora e voltar para a sua toca.",
+      lines: ["A Lila decidiu ir apanhá-las todas", "pela floresta fora e voltar para a sua toca."]
+    },
+    {
+      text: "Ajuda a Lila nesta aventura! Usa as setas para andar e o espaço para saltar.",
+      lines: ["Ajuda a Lila nesta aventura!", "Usa as setas para andar e o espaço para saltar."]
+    }
+  ];
+  var storyIndex = 0;
+  var storyFrom = "intro";
+  var storyT = 0;
+  var storyLockMs = 0;
+  var storySpeak = loadStoryVoice();
+
+  function loadStoryVoice() {
+    try {
+      return localStorage.getItem("raposaVoz") !== "0";
+    } catch (e) {
+      return true;
+    }
+  }
+  function storyWasSeen() {
+    try { return localStorage.getItem("raposaHistoria") === "1"; }
+    catch (e) { return false; }
+  }
+  function markStorySeen() {
+    try { localStorage.setItem("raposaHistoria", "1"); }
+    catch (e) {}
+  }
+  function saveStoryVoice() {
+    try { localStorage.setItem("raposaVoz", storySpeak ? "1" : "0"); }
+    catch (e) {}
+  }
+  function stopStorySpeech() {
+    try { if (window.speechSynthesis) window.speechSynthesis.cancel(); }
+    catch (e) {}
+  }
+  function speakStory() {
+    stopStorySpeech();
+    if (!storySpeak) return;
+    if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return;
+    try {
+      var u = new window.SpeechSynthesisUtterance(STORY[storyIndex].text);
+      u.lang = "pt-PT";
+      u.rate = 0.92;
+      var voices = window.speechSynthesis.getVoices() || [];
+      var i, pick = null;
+      for (i = 0; i < voices.length; i++) {
+        var lang = (voices[i].lang || "").toLowerCase();
+        if (lang.indexOf("pt-pt") === 0 || lang.indexOf("pt_pt") === 0) { pick = voices[i]; break; }
+      }
+      if (!pick) {
+        for (i = 0; i < voices.length; i++) {
+          if ((voices[i].lang || "").toLowerCase().indexOf("pt") === 0) { pick = voices[i]; break; }
+        }
+      }
+      if (pick) u.voice = pick;
+      window.speechSynthesis.speak(u);
+    } catch (e) {}
+  }
+  function hitBox(e, x, y, w, h) {
+    var p = eventGamePos(e);
+    return p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h;
+  }
+  function beginStory(from) {
+    audioInit();
+    storyFrom = from;
+    storyIndex = 0;
+    storyT = 0;
+    state = "story";
+    syncMusic();
+    sfxPage();
+    speakStory();
+  }
+  function endStory() {
+    stopStorySpeech();
+    markStorySeen();
+    if (storyFrom === "intro") {
+      totalCollected = 0;
+      loadLevel(1);
+      state = "play";
+    } else {
+      state = "title";
+      syncMusic();
+    }
+  }
+  function storyAdvance() {
+    var now = Date.now();
+    if (now - storyLockMs < 380) return;
+    if (storyT < 0.28) return;
+    storyLockMs = now;
+    sfxPage();
+    if (storyIndex >= STORY.length - 1) {
+      endStory();
+      return;
+    }
+    storyIndex += 1;
+    storyT = 0;
+    speakStory();
+  }
+  function toggleStoryVoice() {
+    storySpeak = !storySpeak;
+    saveStoryVoice();
+    if (storySpeak) speakStory();
+    else stopStorySpeech();
+  }
+  function onStoryPointer(e) {
+    if (hitBox(e, 698, 484, 232, 42)) {
+      endStory();
+      return;
+    }
+    if (hitBox(e, 30, 484, 190, 42)) {
+      toggleStoryVoice();
+      return;
+    }
+    storyAdvance();
+  }
+  function drawStoryFox(x, y, s, dir) {
+    var oldY = fox.y, oldDir = fox.dir, oldOn = fox.onGround;
+    var oldSx = fox.squashX, oldSy = fox.squashY;
+    fox.y = y;
+    fox.dir = dir || 1;
+    fox.onGround = true;
+    fox.squashX = 1;
+    fox.squashY = 1;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(s, s);
+    ctx.translate(-x, -y);
+    drawFoxAt(0, x);
+    ctx.restore();
+    fox.y = oldY;
+    fox.dir = oldDir;
+    fox.onGround = oldOn;
+    fox.squashX = oldSx;
+    fox.squashY = oldSy;
+  }
+  function drawStoryScene(panel, x, y, w, h) {
+    var g = ctx.createLinearGradient(0, y, 0, y + h);
+    g.addColorStop(0, panel === 1 ? "#9ec8ea" : "#8fd0f2");
+    g.addColorStop(1, panel === 1 ? "#d5ecc0" : "#d7f0b8");
+    ctx.fillStyle = g;
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = panel === 1 ? "#7eae72" : "#7dbe78";
+    ctx.beginPath();
+    ctx.ellipse(x + 120, y + h - 10, 150, 46, 0, Math.PI, 0);
+    ctx.ellipse(x + w * 0.55, y + h - 4, 200, 50, 0, Math.PI, 0);
+    ctx.ellipse(x + w - 80, y + h - 8, 140, 42, 0, Math.PI, 0);
+    ctx.fill();
+    ctx.fillStyle = "#5aaa52";
+    ctx.fillRect(x, y + h - 28, w, 28);
+    if (panel === 0 || panel === 2) {
+      ctx.save();
+      ctx.translate(x + w - 120, y + h - 28);
+      ctx.scale(0.72, 0.72);
+      ctx.fillStyle = "#5a9c4a";
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 78, 40, 0, Math.PI, 0);
+      ctx.fill();
+      ctx.fillStyle = "#3a2410";
+      ctx.beginPath();
+      ctx.ellipse(4, -6, 18, 22, 0, Math.PI, 0);
+      ctx.fill();
+      ctx.fillStyle = "#ff6b8a";
+      ctx.fillRect(46, -70, 22, 14);
+      ctx.fillStyle = "#6b3f1f";
+      ctx.fillRect(44, -72, 3, 46);
+      ctx.restore();
+    }
+    var i;
+    for (i = 0; i < 5; i++) {
+      ctx.fillStyle = ["#ff6b8a", "#ffd166", "#ffffff", "#c084fc", "#ff8c42"][i];
+      ctx.beginPath();
+      ctx.arc(x + 50 + i * 36, y + h - 34, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (panel === 0) {
+      drawStoryFox(x + 250, y + h - 28, 1.55, 1);
+    } else if (panel === 1) {
+      var gust;
+      ctx.strokeStyle = "rgba(255,255,255,0.85)";
+      ctx.lineWidth = 4;
+      ctx.lineCap = "round";
+      for (gust = 0; gust < 4; gust++) {
+        var gy = y + 40 + gust * 36 + Math.sin(time * 3 + gust) * 6;
+        ctx.beginPath();
+        ctx.moveTo(x + 30, gy);
+        ctx.quadraticCurveTo(x + 180, gy - 16, x + 340 + gust * 20, gy + 4);
+        ctx.stroke();
+      }
+      for (i = 0; i < 4; i++) {
+        var bx = x + 180 + i * 130 + Math.sin(time * 2.2 + i) * 28;
+        var by = y + 46 + (i % 2) * 40 + Math.cos(time * 2.5 + i) * 16;
+        if (i % 2 === 0) drawBerry({ x: bx, y: by, bob: time + i, got: false, pop: 0 }, 0);
+        else drawAcorn({ x: bx, y: by, bob: time + i, got: false, pop: 0 }, 0);
+      }
+      drawStoryFox(x + 120, y + h - 28, 1.4, 1);
+    } else if (panel === 2) {
+      ctx.strokeStyle = "#c4a06a";
+      ctx.lineWidth = 10;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(x + 40, y + h - 18);
+      ctx.quadraticCurveTo(x + w * 0.45, y + h - 36, x + w - 80, y + h - 20);
+      ctx.stroke();
+      drawBerry({ x: x + 360, y: y + h - 48, bob: time, got: false, pop: 0 }, 0);
+      drawAcorn({ x: x + 470, y: y + h - 52, bob: time + 1, got: false, pop: 0 }, 0);
+      drawStoryFox(x + 180, y + h - 28, 1.45, 1);
+    } else {
+      drawStoryFox(x + 150, y + h - 28, 1.5, 1);
+      ctx.save();
+      ctx.translate(x + 430, y + 110);
+      ctx.scale(1.15, 1.15);
+      drawControlsHint(0, 0);
+      ctx.restore();
+    }
+  }
+  function drawStory() {
+    var a = Math.min(1, storyT / 0.45);
+    var slide = (1 - a) * 46;
+    drawSky();
+    ctx.fillStyle = "rgba(20, 48, 28, 0.18)";
+    ctx.fillRect(0, 0, GW, GH);
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.translate(slide, 0);
+    ctx.fillStyle = "rgba(255,255,255,0.96)";
+    roundRectPath(ctx, 48, 24, 864, 448, 28);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(80, 140, 70, 0.45)";
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.save();
+    roundRectPath(ctx, 72, 48, 816, 268, 18);
+    ctx.clip();
+    drawStoryScene(storyIndex, 72, 48, 816, 268);
+    ctx.restore();
+    var page = STORY[storyIndex];
+    ctx.fillStyle = "#2a4a20";
+    ctx.font = "bold 24px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(page.lines[0], GW / 2, 352);
+    ctx.fillText(page.lines[1], GW / 2, 386);
+    var d;
+    for (d = 0; d < STORY.length; d++) {
+      ctx.fillStyle = d === storyIndex ? "#e07020" : "#c5d4bc";
+      ctx.beginPath();
+      ctx.arc(GW / 2 + (d - 1.5) * 22, 428, d === storyIndex ? 6 : 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    ctx.fillStyle = storySpeak ? "rgba(255,248,230,0.96)" : "rgba(255,255,255,0.88)";
+    roundRectPath(ctx, 30, 484, 190, 42, 16);
+    ctx.fill();
+    ctx.strokeStyle = storySpeak ? "rgba(224, 112, 32, 0.7)" : "rgba(80, 140, 70, 0.4)";
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.fillStyle = "#2a4a20";
+    ctx.font = "bold 16px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(storySpeak ? "A ler em voz alta" : "Sem voz", 125, 505);
+
+    ctx.fillStyle = "rgba(255,255,255,0.94)";
+    roundRectPath(ctx, 698, 484, 232, 42, 16);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(80, 140, 70, 0.5)";
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.fillStyle = "#2a4a20";
+    ctx.font = "bold 18px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText("Saltar história ▶", 814, 505);
+  }
+  try {
+    if (window.speechSynthesis) {
+      window.speechSynthesis.onvoiceschanged = function () {
+        try {
+          if (state === "story" && storySpeak && !window.speechSynthesis.speaking) speakStory();
+        } catch (e) {}
+      };
+    }
+  } catch (e) {}
+
   /* ---------- Loop ---------- */
   var lastTs = 0;
   function frame(ts) {
@@ -3496,6 +3841,11 @@
       drawWorld(0);
       drawTitleOverlay();
       drawFoxAt(0, fox.x);
+    } else if (state === "story") {
+      storyT += dt;
+      fox.anim += dt;
+      fox.walk += dt * 2.2;
+      drawStory();
     } else if (state === "play") {
       stepPlay(dt);
       ctx.save();
@@ -3567,6 +3917,7 @@
         denOpen: Math.round(denOpen * 100),
         denHint: denHint > 0.05,
         meet: meetT,
+        story: state === "story" ? storyIndex : -1,
         airJumps: airJumps,
         doubleJump: levelNum >= 6,
         music: audio.current || "",
