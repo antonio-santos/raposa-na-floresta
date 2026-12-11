@@ -8,7 +8,7 @@ Jogo de plataformas para crianças de 6 anos. A raposinha Lila corre pela flores
 - Espaço ou ↑ para saltar
 - No nível 6, carrega outra vez no salto no ar: o Pipo ajuda-te
 - No nível 6, o Jogador 2 voa com o Pipo: W bate as asas, A e D para os lados, S dá um impulso à Lila. O Pipo apanha bagas; as bolotas ficam para a Lila
-- Esc para pausar
+- Esc para pausar. No ecrã inicial ou na pausa, Escolher nível abre os níveis já alcançados
 - botão 🔊 para o som
 
 ## Como jogar

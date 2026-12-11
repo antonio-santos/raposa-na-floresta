@@ -1203,8 +1203,21 @@
 
   function saveLevel(n) {
     try {
-      window.localStorage.setItem("raposaNivel", String(n));
+      var cont = readSavedLevel();
+      var max = parseInt(window.localStorage.getItem("raposaMax"), 10);
+      if (!(max >= 1 && max <= NUM_LEVELS)) max = cont;
+      var nextCont = n === 1 ? 1 : Math.max(cont, n);
+      var nextMax = n === 1 ? max : Math.max(max, n);
+      window.localStorage.setItem("raposaNivel", String(nextCont));
+      window.localStorage.setItem("raposaMax", String(nextMax));
     } catch (e) { /* storage may be unavailable */ }
+  }
+  function highestUnlocked() {
+    var cont = readSavedLevel();
+    var max = 0;
+    try { max = parseInt(window.localStorage.getItem("raposaMax"), 10); } catch (e) { max = 0; }
+    if (!(max >= 1 && max <= NUM_LEVELS)) max = cont;
+    return Math.max(cont, max);
   }
 
   /* ---------- Enemies (small, slow and friendly; the bear is big but gentle) ---------- */
@@ -2208,6 +2221,11 @@
       }
     }
     if (isNavKey(e) || e.code === "Enter" || e.key === "Enter" || e.code === "Escape") e.preventDefault();
+    if (state === "select") {
+      if (e.code === "Escape" || e.key === "Escape") closeSelect();
+      else if (!e.repeat) onSelectKey(e);
+      return;
+    }
     if (e.code === "Escape" || e.key === "Escape") {
       onEscape();
       return;
@@ -2248,6 +2266,10 @@
   }, { passive: false });
 
   window.addEventListener("mousedown", function (e) {
+    if (state === "select") {
+      onSelectPointer(e);
+      return;
+    }
     if (paused) {
       onPausePointer(e);
       return;
@@ -2264,6 +2286,10 @@
     if (state === "title") {
       if (hitBox(e, 18, 16, 156, 40)) {
         beginStory("replay");
+        return;
+      }
+      if (hitLevelPick(e)) {
+        openSelect("title");
         return;
       }
       startFromTitle();
@@ -2285,10 +2311,19 @@
       onStoryPointer(e);
       return;
     }
+    if (state === "select") {
+      e.preventDefault();
+      onSelectPointer(e);
+      return;
+    }
     if (state === "title") {
       e.preventDefault();
       if (hitBox(e, 18, 16, 156, 40)) {
         beginStory("replay");
+        return;
+      }
+      if (hitLevelPick(e)) {
+        openSelect("title");
         return;
       }
       startFromTitle();
@@ -3500,13 +3535,20 @@
 
     ctx.fillStyle = "#5a7a4a";
     ctx.font = "22px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText("Carrega numa tecla para começar", GW / 2, 196);
+    ctx.fillText(levelNum > 1 ? "Continuar no nível " + levelNum : "Carrega numa tecla para começar", GW / 2, 196);
 
     drawControlsHint(GW / 2, 248);
 
     ctx.fillStyle = "#6a8a5a";
     ctx.font = "18px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText("Andar com as setas  •  Saltar com ↑ ou espaço", GW / 2, 318);
+    ctx.fillText("Andar com as setas  •  Saltar com ↑ ou espaço", GW / 2, 292);
+    var pick = levelPickRect();
+    ctx.fillStyle = "#e07020";
+    roundRectPath(ctx, pick.x, pick.y, pick.w, pick.h, 16);
+    ctx.fill();
+    ctx.fillStyle = "#fffdf6";
+    ctx.font = "bold 20px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText("Escolher nível", pick.x + pick.w / 2, pick.y + pick.h / 2 + 1);
 
     ctx.fillStyle = "rgba(255,255,255,0.95)";
     roundRectPath(ctx, 18, 16, 156, 40, 16);
@@ -3519,17 +3561,8 @@
     ctx.fillText("História", 96, 37);
 
     ctx.fillStyle = "#5a7a4a";
-    ctx.font = "bold 18px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
-    if (levelNum > 1) {
-      ctx.fillStyle = "#e07020";
-      ctx.font = "bold 22px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
-      ctx.fillText("Nível " + levelNum, GW / 2, 332);
-      ctx.fillStyle = "#5a7a4a";
-      ctx.font = "bold 16px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
-      ctx.fillText("Esc = pausa", GW / 2, 356);
-    } else {
-      ctx.fillText("Esc = pausa", GW / 2, 348);
-    }
+    ctx.font = "bold 16px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText("Esc = pausa", GW / 2, 400);
   }
 
   function ell(x, y, rx, ry, color, rot) {
@@ -4780,6 +4813,8 @@
   var paused = false;
   var pauseIndex = 0;
   var pauseConfirm = false;
+  var selectIndex = 0;
+  var selectFrom = "title";
 
   function loadStoryVoice() {
     try {
@@ -5172,6 +5207,154 @@
   function togglePause() {
     setPause(!paused);
   }
+  function levelPickRect() {
+    return { x: 300, y: 308, w: 360, h: 42 };
+  }
+  function hitLevelPick(e) {
+    var r = levelPickRect();
+    return hitBox(e, r.x, r.y, r.w, r.h);
+  }
+  function selectCellRect(i) {
+    var cols = 3;
+    var w = 210;
+    var h = 108;
+    var gap = 16;
+    var col = i % cols;
+    var row = Math.floor(i / cols);
+    var totalW = cols * w + (cols - 1) * gap;
+    var x0 = (GW - totalW) / 2;
+    return { x: x0 + col * (w + gap), y: 128 + row * (h + gap), w: w, h: h };
+  }
+  function openSelect(from) {
+    selectFrom = from || "title";
+    selectIndex = Math.max(0, highestUnlocked() - 1);
+    if (paused) setPause(false);
+    state = "select";
+    pauseConfirm = false;
+    clearHeldKeys();
+  }
+  function closeSelect() {
+    if (selectFrom === "pause") {
+      state = "play";
+      setPause(true);
+    } else {
+      state = "title";
+      paused = false;
+    }
+  }
+  function startSelectedLevel(n) {
+    if (n < 1 || n > highestUnlocked()) return;
+    player2 = false;
+    p2.w = p2.a = p2.s = p2.d = false;
+    p2Msg = 0;
+    audioInit();
+    totalCollected = 0;
+    loadLevel(n);
+    state = "play";
+    paused = false;
+    syncMusic();
+  }
+  function onSelectKey(e) {
+    var col = selectIndex % 3;
+    var row = Math.floor(selectIndex / 3);
+    if (e.code === "ArrowLeft" || e.key === "ArrowLeft") {
+      if (col > 0) selectIndex -= 1;
+    } else if (e.code === "ArrowRight" || e.key === "ArrowRight") {
+      if (col < 2) selectIndex += 1;
+    } else if (e.code === "ArrowUp" || e.key === "ArrowUp") {
+      if (row > 0) selectIndex -= 3;
+    } else if (e.code === "ArrowDown" || e.key === "ArrowDown") {
+      if (row < 2) selectIndex += 3;
+    } else if (e.code === "Enter" || e.code === "Space" || e.key === "Enter" || e.key === " ") {
+      startSelectedLevel(selectIndex + 1);
+    }
+  }
+  function onSelectPointer(e) {
+    var i, r;
+    for (i = 0; i < NUM_LEVELS; i++) {
+      r = selectCellRect(i);
+      if (hitBox(e, r.x, r.y, r.w, r.h)) {
+        selectIndex = i;
+        startSelectedLevel(i + 1);
+        return;
+      }
+    }
+  }
+  function drawLevelIcon(n, cx, cy) {
+    if (n <= 4) {
+      ctx.fillStyle = "#3e9a4e";
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 16);
+      ctx.lineTo(cx + 14, cy + 8);
+      ctx.lineTo(cx - 14, cy + 8);
+      ctx.fill();
+    } else if (n === 5) {
+      ctx.fillStyle = "#f4e7b0";
+      ctx.beginPath();
+      ctx.arc(cx, cy, 12, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (n === 6) {
+      ctx.fillStyle = "#ffd36a";
+      ctx.beginPath();
+      ctx.arc(cx, cy, 12, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (n === 9) {
+      ell(cx, cy + 6, 12, 10, "#f7fbff");
+      ell(cx, cy - 8, 8, 7, "#fff");
+    } else {
+      ctx.fillStyle = "#eef6fb";
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 16);
+      ctx.lineTo(cx + 16, cy + 10);
+      ctx.lineTo(cx - 16, cy + 10);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 16);
+      ctx.lineTo(cx + 7, cy - 4);
+      ctx.lineTo(cx - 7, cy - 4);
+      ctx.fill();
+    }
+  }
+  function drawLevelSelect() {
+    var unlocked = highestUnlocked();
+    var i, r, open, on;
+    ctx.save();
+    ctx.fillStyle = "rgba(20, 48, 28, 0.35)";
+    ctx.fillRect(0, 0, GW, GH);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#fffdf6";
+    ctx.font = "bold 40px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText("Escolher nível", GW / 2, 68);
+    for (i = 0; i < NUM_LEVELS; i++) {
+      r = selectCellRect(i);
+      open = i + 1 <= unlocked;
+      on = i === selectIndex;
+      ctx.fillStyle = open ? (on ? "#fff7ea" : "#fffdf6") : "#e7eee4";
+      roundRectPath(ctx, r.x, r.y, r.w, r.h, 18);
+      ctx.fill();
+      ctx.strokeStyle = on ? "#e07020" : "rgba(80, 140, 70, 0.4)";
+      ctx.lineWidth = on ? 5 : 3;
+      ctx.stroke();
+      drawLevelIcon(i + 1, r.x + r.w / 2, r.y + 36);
+      ctx.fillStyle = open ? "#2a4a20" : "#8aa090";
+      ctx.font = "bold 26px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText(String(i + 1), r.x + r.w / 2, r.y + 78);
+      if (!open) {
+        ctx.strokeStyle = "#8a6a3a";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(r.x + r.w / 2 - 7, r.y + 18, 14, 10);
+        ctx.beginPath();
+        ctx.arc(r.x + r.w / 2, r.y + 18, 5, Math.PI, 0);
+        ctx.stroke();
+      }
+    }
+    ctx.font = "bold 16px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
+    ctx.fillStyle = "#fffdf6";
+    ctx.fillText("Setas e Enter  ·  Esc para voltar", GW / 2, 520);
+    ctx.restore();
+  }
   function onEscape() {
     if (state !== "play") return;
     if (paused && pauseConfirm) {
@@ -5196,15 +5379,17 @@
       labels.push(player2 ? "Jogador 2 sai" : "Jogador 2");
       ids.push(player2 ? "p2leave" : "p2join");
     }
+    labels.push("Escolher nível");
+    ids.push("levels");
     labels.push(audio.muted ? "Som: desligado" : "Som: ligado");
     ids.push("sound");
     return { title: "Pausa", sub: "", labels: labels, ids: ids };
   }
   function pauseButtonRect(i, count) {
     var w = 500;
-    var h = count > 4 ? 52 : 64;
-    var gap = count > 4 ? 10 : 14;
-    var top = count === 2 ? 248 : (count > 4 ? 156 : 176);
+    var h = count >= 6 ? 44 : (count > 4 ? 52 : 64);
+    var gap = count >= 6 ? 8 : (count > 4 ? 10 : 14);
+    var top = count === 2 ? 248 : (count >= 6 ? 148 : (count > 4 ? 156 : 176));
     return { x: (GW - w) / 2, y: top + i * (h + gap), w: w, h: h };
   }
   function restartLevel() {
@@ -5219,6 +5404,7 @@
       localStorage.removeItem("raposaNivel");
       localStorage.removeItem("raposaHistoria");
       localStorage.removeItem("raposaNeve");
+      localStorage.removeItem("raposaMax");
     } catch (e) {}
     totalCollected = 0;
     levelNum = 1;
@@ -5244,6 +5430,7 @@
     else if (id === "sound") toggleMute();
     else if (id === "p2join") joinPlayer2();
     else if (id === "p2leave") leavePlayer2();
+    else if (id === "levels") openSelect("pause");
   }
   function onPauseKey(e) {
     var choice = pauseChoices();
@@ -5357,7 +5544,7 @@
       ctx.lineWidth = selected ? 4 : 3;
       ctx.stroke();
       ctx.fillStyle = selected ? "#fffdf6" : "#2a4a20";
-      ctx.font = "bold 28px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
+      ctx.font = "bold " + (choice.labels.length >= 6 ? 22 : 28) + "px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
       ctx.fillText(choice.labels[i], r.x + r.w / 2, r.y + r.h / 2 + 1);
     }
     ctx.restore();
@@ -5387,6 +5574,9 @@
       drawWorld(0);
       drawTitleOverlay();
       drawFoxAt(0, fox.x);
+    } else if (state === "select") {
+      drawWorld(0);
+      drawLevelSelect();
     } else if (state === "story") {
       storyT += dt;
       fox.anim += dt;
