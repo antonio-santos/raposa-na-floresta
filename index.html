@@ -908,7 +908,7 @@
   var hintT = 0;
   var viewBump = 0;
   var airJumps = 0;
-  var bird = { x: 200, y: 380, flap: 0, chirp: 3, vx: 0, vy: 0, dir: 1, dizzy: 0, invuln: 0, heavy: 0 };
+  var bird = { x: 200, y: 380, flap: 0, chirp: 3, vx: 0, vy: 0, dir: 1, dizzy: 0, invuln: 0, heavy: 0, fallT: 0, oops: 0 };
   var player2 = false;
   var p2Msg = 0;
   var p2 = { w: false, a: false, s: false, d: false };
@@ -1011,6 +1011,8 @@
     bird.dizzy = 0;
     bird.invuln = 0;
     bird.heavy = 0;
+    bird.fallT = 0;
+    bird.oops = 0;
     bird.onGround = false;
     bird.wing = 0;
     bird.flapCd = 0;
@@ -1567,6 +1569,8 @@
     bird.dizzy = 0;
     bird.invuln = 0;
     bird.heavy = 0;
+    bird.fallT = 0;
+    bird.oops = 0;
     bird.onGround = false;
   }
   function pipoBox() {
@@ -1642,7 +1646,39 @@
       }
     }
   }
+  function respawnPipo() {
+    var x, y;
+    if (fox.y < GH && fox.y > 40) {
+      x = fox.x + (fox.dir < 0 ? 42 : -42);
+      y = fox.y - 36;
+    } else {
+      var sp = safeSpot || { x: 140, y: platforms[0].y };
+      x = sp.x;
+      y = sp.y - 36;
+    }
+    bird.x = x;
+    bird.y = y;
+    bird.vx = 0;
+    bird.vy = 0;
+    bird.onGround = false;
+    bird.fallT = 0;
+    bird.dizzy = 0;
+    bird.invuln = PIPO_INVULN;
+    bird.oops = 0;
+    particles.push({
+      x: bird.x, y: bird.y, vx: 0, vy: -16, life: 0.45, max: 0.45, color: "rgba(255,255,255,0.9)", r: 16
+    });
+    sfxRespawn();
+  }
   function flyPipo(dt) {
+    if (bird.fallT > 0) {
+      bird.fallT -= dt;
+      bird.vy = Math.min(PIPO_MAX_FALL, (bird.vy || 0) + PIPO_GRAVITY * dt);
+      bird.y += bird.vy * dt;
+      if (bird.oops > 0) bird.oops -= dt;
+      if (bird.fallT <= 0) respawnPipo();
+      return;
+    }
     var ax = 0;
     var wEdge = p2.w && !p2wWas;
     p2wWas = p2.w;
@@ -1668,10 +1704,11 @@
       bird.y = 52;
       if (bird.vy < 0) bird.vy = 0;
     }
-    if (bird.y > 496) {
-      bird.y = 496;
-      bird.vy = 0;
-      bird.onGround = true;
+    if (bird.y > GH + 120) {
+      bird.fallT = 0.45;
+      bird.vx = 0;
+      bird.oops = 0.7;
+      sfxOops();
     }
     bird.flap += dt * (bird.onGround ? 7 : 9);
     if (bird.wing > 0) bird.wing = Math.max(0, bird.wing - dt * 5.5);
@@ -1685,7 +1722,8 @@
       bird.invuln = Math.max(0, bird.invuln - dt);
     }
     if (bird.heavy > 0) bird.heavy = Math.max(0, bird.heavy - dt);
-    checkPipoHits();
+    if (bird.oops > 0) bird.oops -= dt;
+    if (bird.fallT <= 0) checkPipoHits();
   }
   function tryTeamLift() {
     if (!player2 || !p2sEdge || bird.dizzy > 0) return;
@@ -3781,6 +3819,18 @@
         drawStar(sx, sy, 5.2, 2.2, ang);
       }
     }
+    if (player2 && bird.oops > 0.05 && bird.fallT > 0) {
+      ctx.save();
+      ctx.font = "bold 22px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = "rgba(255,255,255,0.9)";
+      ctx.strokeText("Ops!", bird.x - px, bird.y - 28);
+      ctx.fillStyle = "#e07020";
+      ctx.fillText("Ops!", bird.x - px, bird.y - 28);
+      ctx.restore();
+    }
     if (player2 && bird.heavy > 0.05) {
       var ht = "muito pesada!";
       ctx.save();
@@ -4678,6 +4728,7 @@
           dir: bird.dir || 1, vy: Math.round(bird.vy || 0),
           dizzy: Math.round((bird.dizzy || 0) * 100) / 100,
           invuln: Math.round((bird.invuln || 0) * 100) / 100,
+          fall: Math.round((bird.fallT || 0) * 100) / 100,
           onGround: !!bird.onGround, heavy: Math.round((bird.heavy || 0) * 100) / 100
         },
         liftCd: Math.round(liftCd * 100) / 100,
