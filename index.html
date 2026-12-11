@@ -486,6 +486,13 @@
     playTone(740, t + 0.05, 0.12, "sine", 0.05, audio.sfxGain, 0.015, 0.09);
   }
 
+  function sfxDizzy() {
+    if (!audio.ctx) return;
+    var t = audio.ctx.currentTime;
+    playTone(698, t, 0.1, "sine", 0.1, audio.sfxGain, 0.02, 0.07);
+    playTone(523, t + 0.09, 0.16, "sine", 0.08, audio.sfxGain, 0.02, 0.12);
+  }
+
   function sfxChirp() {
     if (!audio.ctx) return;
     var t = audio.ctx.currentTime;
@@ -743,9 +750,9 @@
         gnd(4680, 820)
       ],
       items: [
-        itm(340, 420, "berry"), itm(960, 300, "acorn"), itm(1340, 180, "berry"),
-        itm(1850, 420, "acorn"), itm(2200, 420, "berry"), itm(2720, 310, "acorn"),
-        itm(3120, 240, "berry"), itm(3750, 420, "acorn"), itm(4420, 300, "berry"),
+        itm(340, 420, "berry"), itm(560, 150, "berry"), itm(960, 300, "acorn"),
+        itm(1850, 420, "acorn"), itm(2050, 140, "berry"), itm(2720, 310, "acorn"),
+        itm(3650, 150, "berry"), itm(3750, 420, "acorn"), itm(4920, 155, "berry"),
         itm(5100, 420, "acorn")
       ],
       den: { x: 5200, y: 456, w: 130, h: 90 },
@@ -901,10 +908,15 @@
   var hintT = 0;
   var viewBump = 0;
   var airJumps = 0;
-  var bird = { x: 200, y: 380, flap: 0, chirp: 3, vx: 0, vy: 0 };
+  var bird = { x: 200, y: 380, flap: 0, chirp: 3, vx: 0, vy: 0, dir: 1, dizzy: 0, invuln: 0, heavy: 0 };
   var player2 = false;
   var p2Msg = 0;
   var p2 = { w: false, a: false, s: false, d: false };
+  var p2sWas = false;
+  var p2sEdge = false;
+  var p2wWas = false;
+  var liftUsed = false;
+  var liftCd = 0;
   var winKind = "level";
   var winBaseY = 456;
   var totalCollected = 0;
@@ -932,6 +944,21 @@
   var GRAVITY = 1850;
   var JUMP_VEL = -760;
   var MAX_SPEED = 290;
+  /* Air speed is 1.55x Lila's run. Flight is a gentle flappy hop. */
+  var PIPO_SPEED = 450;
+  var PIPO_WALK = 150;
+  var PIPO_ACCEL = 10;
+  var PIPO_STOP = 0.16;
+  var PIPO_GRAVITY = 700;
+  var PIPO_FLAP = -280;
+  var PIPO_FLAP_DIZZY = -150;
+  var PIPO_MAX_FALL = 260;
+  var PIPO_FLAP_EVERY = 0.25;
+  var PIPO_DIZZY_SPEED = 150;
+  var PIPO_DIZZY_TIME = 2;
+  var PIPO_INVULN = 1.5;
+  var PIPO_LIFT = -470;
+  var PIPO_LIFT_CD = 1.5;
   var ACCEL = 1800;
   var FRICTION = 1600;
   var AIR_ACCEL = 1400;
@@ -980,6 +1007,18 @@
     bird.chirp = 3.2;
     bird.vx = 0;
     bird.vy = 0;
+    bird.dir = 1;
+    bird.dizzy = 0;
+    bird.invuln = 0;
+    bird.heavy = 0;
+    bird.onGround = false;
+    bird.wing = 0;
+    bird.flapCd = 0;
+    liftUsed = false;
+    liftCd = 0;
+    p2sWas = false;
+    p2sEdge = false;
+    p2wWas = false;
     if (!keepKeys) {
       keys.left = false;
       keys.right = false;
@@ -1511,51 +1550,156 @@
   function joinPlayer2() {
     if (!pipoWithLila() || player2 || paused) return;
     player2 = true;
-    p2Msg = 4.6;
+    p2Msg = 6.4;
     bird.vx = 0;
     bird.vy = 0;
+    bird.dizzy = 0;
+    bird.invuln = 0;
   }
   function leavePlayer2() {
     player2 = false;
     p2Msg = 0;
     p2.w = p2.a = p2.s = p2.d = false;
+    p2wWas = false;
+    p2sWas = false;
     bird.vx = 0;
     bird.vy = 0;
+    bird.dizzy = 0;
+    bird.invuln = 0;
+    bird.heavy = 0;
+    bird.onGround = false;
+  }
+  function pipoBox() {
+    return { l: bird.x - 8, r: bird.x + 8, t: bird.y - 6, b: bird.y + 8 };
+  }
+  function dizzyPipo(srcX) {
+    bird.dizzy = PIPO_DIZZY_TIME;
+    bird.invuln = 0;
+    bird.onGround = false;
+    bird.vx = (bird.x < srcX ? -1 : 1) * 180;
+    bird.vy = -110;
+    sfxDizzy();
+    spawnSparkle(bird.x, bird.y - 12);
+  }
+  function checkPipoHits() {
+    if (!player2 || bird.dizzy > 0 || bird.invuln > 0) return;
+    var box = pipoBox();
+    var i, e, parts, srcX;
+    for (i = 0; i < enemies.length; i++) {
+      e = enemies[i];
+      parts = enemyHurtParts(e);
+      if (!parts || !partsTouch(parts, box)) continue;
+      srcX = e.x != null ? e.x : (e.bx != null ? e.bx : bird.x);
+      dizzyPipo(srcX);
+      return;
+    }
+  }
+  function flapPipo() {
+    bird.vy = bird.dizzy > 0 ? PIPO_FLAP_DIZZY : PIPO_FLAP;
+    bird.onGround = false;
+    bird.wing = 1;
+    bird.flapCd = PIPO_FLAP_EVERY;
+    sfxFlap();
+  }
+  function landPipo(oldY) {
+    var feet = 10;
+    var prevFeet = oldY + feet;
+    var i, p, landed = null;
+    bird.onGround = false;
+    if (bird.vy < 0) return;
+    for (i = 0; i < platforms.length; i++) {
+      p = platforms[i];
+      if (bird.x < p.x + 6 || bird.x > p.x + p.w - 6) continue;
+      if (prevFeet <= p.y + 14 && bird.y + feet >= p.y && bird.y + feet <= p.y + 28) {
+        if (!landed || p.y < landed.y) landed = p;
+      }
+    }
+    if (!landed) return;
+    bird.y = landed.y - feet;
+    bird.vy = 0;
+    bird.onGround = true;
   }
   function keepPipoInView(dt) {
     var margin = 46;
     var minX = camX + margin;
     var maxX = camX + GW - margin;
-    var minY = 52;
-    var maxY = 496;
-    var pull = 240 * dt;
-    if (bird.x < minX) bird.x = Math.min(minX, bird.x + pull);
-    else if (bird.x > maxX) bird.x = Math.max(maxX, bird.x - pull);
-    if (bird.y < minY) bird.y = Math.min(minY, bird.y + pull);
-    else if (bird.y > maxY) bird.y = Math.max(maxY, bird.y - pull);
+    var gap, pull;
+    if (bird.x < minX) {
+      gap = minX - bird.x;
+      pull = 340 * dt;
+      if (gap > 70) bird.x += Math.min(gap, pull);
+      else {
+        bird.x = minX;
+        if (bird.vx < 0) bird.vx = 0;
+      }
+    } else if (bird.x > maxX) {
+      gap = bird.x - maxX;
+      pull = 340 * dt;
+      if (gap > 70) bird.x -= Math.min(gap, pull);
+      else {
+        bird.x = maxX;
+        if (bird.vx > 0) bird.vx = 0;
+      }
+    }
   }
   function flyPipo(dt) {
     var ax = 0;
-    var ay = 0;
+    var wEdge = p2.w && !p2wWas;
+    p2wWas = p2.w;
     if (p2.a) ax -= 1;
     if (p2.d) ax += 1;
-    if (p2.w) ay -= 1;
-    if (p2.s) ay += 1;
-    if (ax && ay) {
-      ax *= 0.72;
-      ay *= 0.72;
+    if (ax < 0) bird.dir = -1;
+    else if (ax > 0) bird.dir = 1;
+    var speed = bird.dizzy > 0 ? PIPO_DIZZY_SPEED : (bird.onGround ? PIPO_WALK : PIPO_SPEED);
+    if (ax) bird.vx += (ax * speed - bird.vx) * Math.min(1, dt * PIPO_ACCEL);
+    else bird.vx *= Math.pow(PIPO_STOP, dt);
+    if (wEdge || (p2.w && bird.flapCd <= 0)) flapPipo();
+    else if (p2.w) bird.flapCd = Math.max(0, bird.flapCd - dt);
+    else bird.flapCd = 0;
+    if (!bird.onGround) {
+      bird.vy += PIPO_GRAVITY * dt;
+      if (bird.vy > PIPO_MAX_FALL) bird.vy = PIPO_MAX_FALL;
     }
-    var follow = Math.min(1, dt * 3.1);
-    bird.vx += (ax * 220 - bird.vx) * follow;
-    bird.vy += (ay * 190 - bird.vy) * follow;
-    if (!ax && !ay) {
-      bird.vx *= Math.pow(0.04, dt);
-      bird.vy *= Math.pow(0.04, dt);
-    }
+    var oldY = bird.y;
     bird.x += bird.vx * dt;
     bird.y += bird.vy * dt;
-    bird.flap += dt * (Math.abs(bird.vx) + Math.abs(bird.vy) > 24 ? 16 : 5);
-    keepPipoInView(dt);
+    landPipo(oldY);
+    if (bird.y < 52) {
+      bird.y = 52;
+      if (bird.vy < 0) bird.vy = 0;
+    }
+    if (bird.y > 496) {
+      bird.y = 496;
+      bird.vy = 0;
+      bird.onGround = true;
+    }
+    bird.flap += dt * (bird.onGround ? 7 : 9);
+    if (bird.wing > 0) bird.wing = Math.max(0, bird.wing - dt * 5.5);
+    if (bird.dizzy > 0) {
+      bird.dizzy -= dt;
+      if (bird.dizzy <= 0) {
+        bird.dizzy = 0;
+        bird.invuln = PIPO_INVULN;
+      }
+    } else if (bird.invuln > 0) {
+      bird.invuln = Math.max(0, bird.invuln - dt);
+    }
+    if (bird.heavy > 0) bird.heavy = Math.max(0, bird.heavy - dt);
+    checkPipoHits();
+  }
+  function tryTeamLift() {
+    if (!player2 || !p2sEdge || bird.dizzy > 0) return;
+    if (fox.onGround || liftUsed || liftCd > 0) return;
+    var dx = bird.x - fox.x;
+    var dy = bird.y - (fox.y - FOX_H * 0.5);
+    if (dx * dx + dy * dy > 60 * 60) return;
+    fox.vy = Math.min(fox.vy, PIPO_LIFT);
+    fox.onGround = false;
+    coyote = 0;
+    liftUsed = true;
+    liftCd = PIPO_LIFT_CD;
+    sfxChirp();
+    spawnFeathers((fox.x + bird.x) * 0.5, (fox.y - 20 + bird.y) * 0.5);
   }
   function updateBird(dt) {
     if (levelNum < 6 || meetT >= 0) return;
@@ -1564,9 +1708,14 @@
       return;
     }
     bird.flap += dt * 14;
+    bird.dizzy = 0;
+    bird.invuln = 0;
     var tx = fox.x - fox.dir * 48;
     var ty = fox.y - 56 + Math.sin(time * 4.2) * 7;
-    bird.x += (tx - bird.x) * Math.min(1, dt * 7);
+    var dx = tx - bird.x;
+    if (dx < -4) bird.dir = -1;
+    else if (dx > 4) bird.dir = 1;
+    bird.x += dx * Math.min(1, dt * 7);
     bird.y += (ty - bird.y) * Math.min(1, dt * 7);
     bird.chirp -= dt;
     if (bird.chirp <= 0) {
@@ -1578,6 +1727,9 @@
   function stepPlay(dt) {
     if (hintT > 0) hintT -= dt;
     if (p2Msg > 0) p2Msg -= dt;
+    if (liftCd > 0) liftCd = Math.max(0, liftCd - dt);
+    p2sEdge = p2.s && !p2sWas;
+    p2sWas = p2.s;
     if (viewBump > 0) viewBump = Math.max(0, viewBump - dt * 16);
     if (meetT >= 0) {
       updateMeet(dt);
@@ -1596,6 +1748,8 @@
     updateWin(dt);
     updateBird(dt);
     updateCamera(dt);
+    if (player2) keepPipoInView(dt);
+    tryTeamLift();
     syncMusic();
   }
 
@@ -1792,6 +1946,7 @@
     if (fox.onGround) {
       coyote = COYOTE_TIME;
       airJumps = 0;
+      liftUsed = false;
     } else coyote -= dt;
 
     if (jumpBuffer > 0 && coyote > 0 && hurt <= 0) {
@@ -1919,10 +2074,16 @@
       var dx = fox.x - it.x;
       var dy = (fox.y - FOX_H * 0.5) - it.y;
       var got = dx * dx + dy * dy < 40 * 40;
-      if (!got && player2 && levelNum >= 6) {
+      if (!got && player2 && levelNum >= 6 && bird.dizzy <= 0) {
         var bx = bird.x - it.x;
         var by = bird.y - it.y;
-        got = bx * bx + by * by < 42 * 42;
+        if (bx * bx + by * by < 42 * 42) {
+          if (it.type === "berry") got = true;
+          else {
+            if (bird.heavy <= 0) sfxChirp();
+            bird.heavy = 1.15;
+          }
+        }
       }
       if (got) {
         it.got = true;
@@ -3530,10 +3691,13 @@
     ctx.globalAlpha = 1;
   }
 
-  function drawBirdAt(x, y, flap, perch) {
+  function drawBirdAt(x, y, flap, perch, dir, roll) {
     var wing = perch ? 0.15 : Math.sin(flap) * 0.7;
+    var face = dir < 0 ? -1 : 1;
     ctx.save();
     ctx.translate(x, y);
+    if (roll) ctx.rotate(roll);
+    ctx.scale(face, 1);
     ctx.fillStyle = "rgba(120, 190, 230, 0.9)";
     ctx.save();
     ctx.rotate(-0.5 - wing);
@@ -3598,7 +3762,42 @@
       drawBirdAt(bx, by, meetT >= 0 ? time * 16 : time * 3, meetT < 0.3);
       return;
     }
-    drawBirdAt(bird.x - px, bird.y, bird.flap, false);
+    var phase = bird.flap;
+    var roll = 0;
+    if (player2 && bird.wing > 0) phase = (1 - bird.wing) * Math.PI;
+    if (player2 && bird.dizzy > 0) roll = Math.sin(time * 14) * 0.4;
+    ctx.save();
+    if (player2 && bird.invuln > 0 && Math.floor(time * 12) % 2 === 0) ctx.globalAlpha = 0.35;
+    var wob = player2 && bird.heavy > 0 ? Math.sin(time * 28) * 3.5 : 0;
+    drawBirdAt(bird.x - px + wob, bird.y, phase, false, bird.dir || 1, roll);
+    ctx.restore();
+    if (player2 && bird.dizzy > 0) {
+      var s, ang, sx, sy;
+      for (s = 0; s < 3; s++) {
+        ang = time * 8 + s * 2.1;
+        sx = bird.x - px + Math.cos(ang) * 16;
+        sy = bird.y - 16 + Math.sin(ang) * 6;
+        ctx.fillStyle = s === 1 ? "#fff1a8" : "#ffd23f";
+        drawStar(sx, sy, 5.2, 2.2, ang);
+      }
+    }
+    if (player2 && bird.heavy > 0.05) {
+      var ht = "muito pesada!";
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, bird.heavy / 0.25);
+      ctx.font = "bold 16px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      var hw = ctx.measureText(ht).width + 18;
+      var hx = bird.x - px;
+      var hy = bird.y - 28;
+      ctx.fillStyle = "rgba(255,255,255,0.96)";
+      roundRectPath(ctx, hx - hw / 2, hy - 13, hw, 26, 12);
+      ctx.fill();
+      ctx.fillStyle = "#a85a18";
+      ctx.fillText(ht, hx, hy + 1);
+      ctx.restore();
+    }
   }
 
   function drawMeetBubble() {
@@ -4142,6 +4341,9 @@
     jumpWasDown = false;
     jumpBuffer = 0;
     p2.w = p2.a = p2.s = p2.d = false;
+    p2sWas = false;
+    p2wWas = false;
+    p2sEdge = false;
   }
   function wasdKey(e) {
     if (e.code === "KeyW" || e.key === "w" || e.key === "W") return "w";
@@ -4274,21 +4476,30 @@
     ctx.textBaseline = "middle";
     if (player2 && p2Msg > 0) {
       var a = p2Msg > 0.45 ? 1 : Math.max(0, p2Msg / 0.45);
-      var line1 = "O Pipo agora é teu, Jogador 2!";
-      var line2 = "Usa W A S D para voar.";
+      var line1 = "O Pipo apanha bagas, a Lila apanha bolotas.";
+      var line2 = "Jogador 2: W bate as asas, A/D para os lados, S dá impulso à Lila";
       ctx.globalAlpha = a;
-      ctx.font = "bold 22px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
+      ctx.font = "bold 18px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
       var w = Math.max(ctx.measureText(line1).width, ctx.measureText(line2).width) + 36;
       ctx.fillStyle = "rgba(255,255,255,0.96)";
-      roundRectPath(ctx, (GW - w) / 2, 92, w, 72, 18);
+      roundRectPath(ctx, (GW - w) / 2, 86, w, 78, 18);
       ctx.fill();
       ctx.strokeStyle = "rgba(90, 170, 220, 0.7)";
       ctx.lineWidth = 3;
       ctx.stroke();
       ctx.fillStyle = "#24557a";
-      ctx.fillText(line1, GW / 2, 116);
-      ctx.font = "bold 18px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
-      ctx.fillText(line2, GW / 2, 146);
+      ctx.fillText(line1, GW / 2, 110);
+      ctx.font = "bold 16px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText(line2, GW / 2, 140);
+    } else if (player2) {
+      var fly = "Jogador 2: W bate as asas, A/D para os lados, S dá impulso à Lila";
+      ctx.font = "bold 15px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
+      var fw = ctx.measureText(fly).width + 24;
+      ctx.fillStyle = "rgba(255,255,255,0.92)";
+      roundRectPath(ctx, (GW - fw) / 2, 68, fw, 28, 12);
+      ctx.fill();
+      ctx.fillStyle = "#24557a";
+      ctx.fillText(fly, GW / 2, 82);
     } else if (!player2) {
       var hint = "Jogador 2: carrega em W para controlar o Pipo";
       ctx.font = "bold 16px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
@@ -4462,7 +4673,14 @@
         narration: storyNarration,
         airJumps: airJumps,
         player2: player2,
-        bird: { x: Math.round(bird.x), y: Math.round(bird.y) },
+        bird: {
+          x: Math.round(bird.x), y: Math.round(bird.y),
+          dir: bird.dir || 1, vy: Math.round(bird.vy || 0),
+          dizzy: Math.round((bird.dizzy || 0) * 100) / 100,
+          invuln: Math.round((bird.invuln || 0) * 100) / 100,
+          onGround: !!bird.onGround, heavy: Math.round((bird.heavy || 0) * 100) / 100
+        },
+        liftCd: Math.round(liftCd * 100) / 100,
         doubleJump: levelNum >= 6 && !player2,
         music: audio.current || "",
         boss: b ? {
@@ -4474,6 +4692,9 @@
     setFox: function (x, y) {
       fox.x = x; fox.y = y; fox.vx = 0; fox.vy = 0;
       camX = clamp(x - GW * 0.38, 0, WORLD_W - GW);
+    },
+    setBird: function (x, y) {
+      bird.x = x; bird.y = y; bird.vx = 0; bird.vy = 0; bird.onGround = false;
     },
     enemy: function (i) {
       var e = enemies[i];

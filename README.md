@@ -7,6 +7,8 @@ Jogo de plataformas para crianças de 6 anos. A raposinha Lila corre pela flores
 - ← → para andar
 - Espaço ou ↑ para saltar
 - No nível 6, carrega outra vez no salto no ar: o Pipo ajuda-te
+- No nível 6, o Jogador 2 voa com o Pipo: W bate as asas, A e D para os lados, S dá um impulso à Lila. O Pipo apanha bagas; as bolotas ficam para a Lila
+- Esc para pausar
 - botão 🔊 para o som
 
 ## Como jogar
@@ -22,4 +24,4 @@ Abrir `index.html` no browser. Na primeira vez, a história da Lila aparece ante
 3. Lobos sonolentos.
 4. A floresta ao fim do dia, e um urso bonacheirão antes da toca.
 5. A noite calma: só bagas e bolotas, e o Pipo à espera junto da toca.
-6. O amanhecer com o Pipo, saltos mais altos e a última toca.
+6. O amanhecer com o Pipo. Sozinha, a Lila dá um segundo salto. A dois, o Pipo voa até às bagas altas e a Lila apanha as bolotas com um salto.
