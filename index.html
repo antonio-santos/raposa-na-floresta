@@ -1062,6 +1062,20 @@
   var score = 0;
   var lastPlatform = null;
   var keys = { left: false, right: false, jump: false };
+  var padLeft = false;
+  var padRight = false;
+  var padJump = false;
+  var padP2 = { a: false, d: false, w: false, s: false };
+  var padCount = 0;
+  var padRole = "lila";
+  var padJoined = false;
+  var padToastT = 0;
+  var padToastMsg = "";
+  var titleIndex = 0;
+  var padPrev = [];
+  var padNav = { x: 0, y: 0, wait: 0 };
+  var padPrime = true;
+  var PAD_DEAD = 0.25;
   var jumpWasDown = false;
   var jumpBuffer = 0;
   var coyote = 0;
@@ -1894,8 +1908,9 @@
   function pipoWithLila() {
     return levelNum >= 6 && meetT < 0;
   }
-  function joinPlayer2() {
-    if (!pipoWithLila() || player2 || paused) return;
+  function joinPlayer2(force) {
+    if (!pipoWithLila() || player2) return;
+    if (paused && !force) return;
     player2 = true;
     p2Msg = 6.4;
     bird.vx = 0;
@@ -2036,17 +2051,18 @@
       return;
     }
     var ax = 0;
-    var wEdge = p2.w && !p2wWas;
-    p2wWas = p2.w;
-    if (p2.a) ax -= 1;
-    if (p2.d) ax += 1;
+    var wDown = p2.w || padP2.w;
+    var wEdge = wDown && !p2wWas;
+    p2wWas = wDown;
+    if (p2.a || padP2.a) ax -= 1;
+    if (p2.d || padP2.d) ax += 1;
     if (ax < 0) bird.dir = -1;
     else if (ax > 0) bird.dir = 1;
     var speed = bird.dizzy > 0 ? PIPO_DIZZY_SPEED : (bird.onGround ? PIPO_WALK : PIPO_SPEED);
     if (ax) bird.vx += (ax * speed - bird.vx) * Math.min(1, dt * PIPO_ACCEL);
     else bird.vx *= Math.pow(PIPO_STOP, dt);
-    if (wEdge || (p2.w && bird.flapCd <= 0)) flapPipo();
-    else if (p2.w) bird.flapCd = Math.max(0, bird.flapCd - dt);
+    if (wEdge || (wDown && bird.flapCd <= 0)) flapPipo();
+    else if (wDown) bird.flapCd = Math.max(0, bird.flapCd - dt);
     else bird.flapCd = 0;
     if (!bird.onGround) {
       bird.vy += PIPO_GRAVITY * dt;
@@ -2122,8 +2138,9 @@
     if (hintT > 0) hintT -= dt;
     if (p2Msg > 0) p2Msg -= dt;
     if (liftCd > 0) liftCd = Math.max(0, liftCd - dt);
-    p2sEdge = p2.s && !p2sWas;
-    p2sWas = p2.s;
+    var sDown = p2.s || padP2.s;
+    p2sEdge = sDown && !p2sWas;
+    p2sWas = sDown;
     if (viewBump > 0) viewBump = Math.max(0, viewBump - dt * 16);
     if (meetT >= 0) {
       updateMeet(dt);
@@ -2210,6 +2227,13 @@
     loadLevel(levelNum);
     state = "play";
   }
+
+  window.addEventListener("gamepadconnected", function () {
+    unlockPadAudio();
+  });
+  window.addEventListener("gamepaddisconnected", function () {
+    showPadToast("Comando desligado");
+  });
 
   window.addEventListener("keydown", function (e) {
     var p2down = wasdKey(e);
@@ -2367,8 +2391,8 @@
     fox.prevX = fox.x;
     fox.prevY = fox.y;
     var want = 0;
-    if (keys.left) want -= 1;
-    if (keys.right) want += 1;
+    if (keys.left || padLeft) want -= 1;
+    if (keys.right || padRight) want += 1;
     if (hurt > 0) want = 0;
     if (want !== 0) fox.dir = want;
 
@@ -2386,8 +2410,9 @@
       fox.vx -= fox.vx * 0.6 * dt;
     }
 
-    var jumpPressed = keys.jump && !jumpWasDown && hurt <= 0;
-    jumpWasDown = keys.jump;
+    var jumpDown = keys.jump || padJump;
+    var jumpPressed = jumpDown && !jumpWasDown && hurt <= 0;
+    jumpWasDown = jumpDown;
     if (jumpPressed) jumpBuffer = JUMP_BUFFER;
     else jumpBuffer -= dt;
 
@@ -3498,7 +3523,7 @@
 
     /* soft banner */
     ctx.fillStyle = "rgba(255,255,255,0.92)";
-    roundRectPath(ctx, 140, 48, 680, 320, 28);
+    roundRectPath(ctx, 140, 36, 680, 410, 28);
     ctx.fill();
     ctx.strokeStyle = "rgba(80, 140, 70, 0.5)";
     ctx.lineWidth = 5;
@@ -3520,8 +3545,8 @@
     }
     leaf(168, 98, -0.6);
     leaf(792, 98, 0.6);
-    leaf(168, 348, 0.6);
-    leaf(792, 348, -0.6);
+    leaf(168, 418, 0.6);
+    leaf(792, 418, -0.6);
 
     ctx.fillStyle = "#e07020";
     ctx.font = "bold 52px 'Trebuchet MS', 'Segoe UI', 'Comic Sans MS', system-ui, sans-serif";
@@ -3535,13 +3560,13 @@
 
     ctx.fillStyle = "#5a7a4a";
     ctx.font = "22px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText(levelNum > 1 ? "Continuar no nível " + levelNum : "Carrega numa tecla para começar", GW / 2, 196);
+    ctx.fillText(levelNum > 1 ? "Continuar no nível " + levelNum : "Carrega numa tecla para começar", GW / 2, 176);
 
-    drawControlsHint(GW / 2, 248);
+    drawControlsHint(GW / 2, 286);
 
     ctx.fillStyle = "#6a8a5a";
     ctx.font = "18px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText("Andar com as setas  •  Saltar com ↑ ou espaço", GW / 2, 292);
+    ctx.fillText("Andar com as setas  •  Saltar com ↑ ou espaço", GW / 2, 344);
     var pick = levelPickRect();
     ctx.fillStyle = "#e07020";
     roundRectPath(ctx, pick.x, pick.y, pick.w, pick.h, 16);
@@ -3549,6 +3574,15 @@
     ctx.fillStyle = "#fffdf6";
     ctx.font = "bold 20px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
     ctx.fillText("Escolher nível", pick.x + pick.w / 2, pick.y + pick.h / 2 + 1);
+    ctx.fillStyle = "rgba(255,255,255,0.95)";
+    roundRectPath(ctx, 300, 198, 360, 36, 14);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(80, 140, 70, 0.45)";
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.fillStyle = "#2a4a20";
+    ctx.font = "bold 18px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText("Jogar", GW / 2, 216);
 
     ctx.fillStyle = "rgba(255,255,255,0.95)";
     roundRectPath(ctx, 18, 16, 156, 40, 16);
@@ -3562,7 +3596,7 @@
 
     ctx.fillStyle = "#5a7a4a";
     ctx.font = "bold 16px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText("Esc = pausa", GW / 2, 400);
+    ctx.fillText("Esc = pausa", GW / 2, 468);
   }
 
   function ell(x, y, rx, ry, color, rot) {
@@ -5171,7 +5205,7 @@
     keys.left = false;
     keys.right = false;
     keys.jump = false;
-    jumpWasDown = false;
+    jumpWasDown = true;
     jumpBuffer = 0;
     p2.w = p2.a = p2.s = p2.d = false;
     p2sWas = false;
@@ -5208,7 +5242,7 @@
     setPause(!paused);
   }
   function levelPickRect() {
-    return { x: 300, y: 308, w: 360, h: 42 };
+    return { x: 300, y: 364, w: 360, h: 42 };
   }
   function hitLevelPick(e) {
     var r = levelPickRect();
@@ -5379,6 +5413,10 @@
       labels.push(player2 ? "Jogador 2 sai" : "Jogador 2");
       ids.push(player2 ? "p2leave" : "p2join");
     }
+    if (padCount === 1 && levelNum >= 6) {
+      labels.push(padRole === "pipo" ? "Comando: Pipo" : "Comando: Lila");
+      ids.push("padrole");
+    }
     labels.push("Escolher nível");
     ids.push("levels");
     labels.push(audio.muted ? "Som: desligado" : "Som: ligado");
@@ -5387,9 +5425,9 @@
   }
   function pauseButtonRect(i, count) {
     var w = 500;
-    var h = count >= 6 ? 44 : (count > 4 ? 52 : 64);
-    var gap = count >= 6 ? 8 : (count > 4 ? 10 : 14);
-    var top = count === 2 ? 248 : (count >= 6 ? 148 : (count > 4 ? 156 : 176));
+    var h = count >= 7 ? 40 : (count >= 6 ? 44 : (count > 4 ? 52 : 64));
+    var gap = count >= 7 ? 6 : (count >= 6 ? 8 : (count > 4 ? 10 : 14));
+    var top = count === 2 ? 248 : (count >= 7 ? 142 : (count >= 6 ? 148 : (count > 4 ? 156 : 176)));
     return { x: (GW - w) / 2, y: top + i * (h + gap), w: w, h: h };
   }
   function restartLevel() {
@@ -5431,6 +5469,7 @@
     else if (id === "p2join") joinPlayer2();
     else if (id === "p2leave") leavePlayer2();
     else if (id === "levels") openSelect("pause");
+    else if (id === "padrole") togglePadRole();
   }
   function onPauseKey(e) {
     var choice = pauseChoices();
@@ -5544,8 +5583,277 @@
       ctx.lineWidth = selected ? 4 : 3;
       ctx.stroke();
       ctx.fillStyle = selected ? "#fffdf6" : "#2a4a20";
-      ctx.font = "bold " + (choice.labels.length >= 6 ? 22 : 28) + "px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
+      ctx.font = "bold " + (choice.labels.length >= 7 ? 20 : (choice.labels.length >= 6 ? 22 : 28)) + "px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
       ctx.fillText(choice.labels[i], r.x + r.w / 2, r.y + r.h / 2 + 1);
+    }
+    ctx.restore();
+  }
+
+  function padBtn(pad, i) {
+    var b = pad && pad.buttons && pad.buttons[i];
+    if (!b) return false;
+    return !!(b.pressed || b.value > 0.5);
+  }
+  function padAxis(pad, i) {
+    var v = pad && pad.axes && pad.axes[i];
+    return typeof v === "number" ? v : 0;
+  }
+  function padDir(pad, dir) {
+    if (!pad) return false;
+    if (dir === "left") {
+      return padBtn(pad, 14) || padAxis(pad, 0) < -PAD_DEAD || padAxis(pad, 9) < -0.5 || padAxis(pad, 6) < -0.5;
+    }
+    if (dir === "right") {
+      return padBtn(pad, 15) || padAxis(pad, 0) > PAD_DEAD || padAxis(pad, 9) > 0.5 || padAxis(pad, 6) > 0.5;
+    }
+    if (dir === "up") {
+      return padBtn(pad, 12) || padAxis(pad, 1) < -PAD_DEAD || padAxis(pad, 10) < -0.5 || padAxis(pad, 7) < -0.5;
+    }
+    return padBtn(pad, 13) || padAxis(pad, 1) > PAD_DEAD || padAxis(pad, 10) > 0.5 || padAxis(pad, 7) > 0.5;
+  }
+  function listPads() {
+    var out = [];
+    var raw = [];
+    try { raw = navigator.getGamepads ? navigator.getGamepads() : []; } catch (e) { raw = []; }
+    var i;
+    for (i = 0; i < raw.length; i++) {
+      if (raw[i] && raw[i].connected !== false) out.push(raw[i]);
+    }
+    return out;
+  }
+  function padActive(pad) {
+    if (!pad) return false;
+    var i;
+    for (i = 0; i < (pad.buttons ? pad.buttons.length : 0); i++) {
+      if (padBtn(pad, i)) return true;
+    }
+    if (Math.abs(padAxis(pad, 0)) > PAD_DEAD || Math.abs(padAxis(pad, 1)) > PAD_DEAD) return true;
+    return false;
+  }
+  function showPadToast(msg) {
+    padToastMsg = msg;
+    padToastT = 2.4;
+  }
+  function unlockPadAudio() {
+    audioInit();
+    try {
+      if (audio.ctx && audio.ctx.state === "suspended") audio.ctx.resume();
+    } catch (e) {}
+  }
+  function togglePadRole() {
+    if (padCount !== 1 || levelNum < 6) return;
+    if (padRole === "lila") {
+      padRole = "pipo";
+      padJoined = true;
+      joinPlayer2(true);
+    } else {
+      padRole = "lila";
+      if (padJoined) {
+        padJoined = false;
+        leavePlayer2();
+      }
+    }
+  }
+  function navPulse(x, y, dt) {
+    var moved = { x: 0, y: 0 };
+    if (x !== padNav.x || y !== padNav.y) {
+      padNav.x = x;
+      padNav.y = y;
+      padNav.wait = 0.38;
+      moved.x = x;
+      moved.y = y;
+    } else if (x || y) {
+      padNav.wait -= dt;
+      if (padNav.wait <= 0) {
+        padNav.wait = 0.16;
+        moved.x = x;
+        moved.y = y;
+      }
+    }
+    return moved;
+  }
+  function anyPadDir(pads, dir) {
+    var i;
+    for (i = 0; i < pads.length; i++) if (padDir(pads[i], dir)) return true;
+    return false;
+  }
+  function anyPadBtn(pads, i) {
+    var n;
+    for (n = 0; n < pads.length; n++) if (padBtn(pads[n], i)) return true;
+    return false;
+  }
+  function edgePad(name, down) {
+    var was = !!padPrev[name];
+    padPrev[name] = down;
+    if (padPrime) return false;
+    return down && !was;
+  }
+  function pollGamepads(dt) {
+    var pads = listPads();
+    var n = pads.length;
+    if (n > padCount) showPadToast("Comando ligado!");
+    else if (n < padCount) showPadToast("Comando desligado");
+    if (n < padCount && padJoined && (n === 0 || (n === 1 && padRole !== "pipo"))) {
+      padJoined = false;
+      if (player2) leavePlayer2();
+    }
+    if (n === 0) padRole = "lila";
+    padCount = n;
+    if (padToastT > 0) padToastT -= dt;
+
+    padLeft = false;
+    padRight = false;
+    padJump = false;
+    padP2.a = padP2.d = padP2.w = padP2.s = false;
+
+    var lilaPad = null;
+    var pipoPad = null;
+    if (n >= 2) {
+      lilaPad = pads[0];
+      pipoPad = pads[1];
+    } else if (n === 1) {
+      if (padRole === "pipo" && levelNum >= 6 && state === "play") pipoPad = pads[0];
+      else lilaPad = pads[0];
+    }
+    if (pipoPad && levelNum >= 6 && state === "play" && !player2 && padActive(pipoPad)) {
+      padJoined = true;
+      joinPlayer2();
+    }
+    if (lilaPad && state === "play" && !paused) {
+      padLeft = padDir(lilaPad, "left");
+      padRight = padDir(lilaPad, "right");
+      padJump = padBtn(lilaPad, 0) || padBtn(lilaPad, 1) || padBtn(lilaPad, 12);
+    }
+    if (pipoPad && state === "play" && !paused && player2) {
+      padP2.a = padDir(pipoPad, "left");
+      padP2.d = padDir(pipoPad, "right");
+      padP2.w = padBtn(pipoPad, 0) || padBtn(pipoPad, 12) || padDir(pipoPad, "up");
+      padP2.s = padBtn(pipoPad, 1) || padBtn(pipoPad, 2) || padBtn(pipoPad, 13);
+    }
+
+    var startDown = anyPadBtn(pads, 9);
+    var aDown = anyPadBtn(pads, 0);
+    var bDown = anyPadBtn(pads, 1);
+    var rightDown = anyPadDir(pads, "right");
+    var startEdge = edgePad("start", startDown);
+    var aEdge = edgePad("a", aDown);
+    var bEdge = edgePad("b", bDown);
+    var rightEdge = edgePad("right", rightDown);
+    var nx = 0;
+    var ny = 0;
+    if (anyPadDir(pads, "left")) nx -= 1;
+    if (anyPadDir(pads, "right")) nx += 1;
+    if (anyPadDir(pads, "up")) ny -= 1;
+    if (anyPadDir(pads, "down")) ny += 1;
+    var pulse = navPulse(nx, ny, dt);
+    if (padPrime) {
+      padPrime = false;
+      return;
+    }
+    if (!pads.length) return;
+    if (startEdge || aEdge || bEdge) unlockPadAudio();
+
+    if (state === "title") {
+      if (pulse.x || pulse.y) {
+        var step = pulse.x || pulse.y;
+        titleIndex = (titleIndex + (step > 0 ? 1 : 2)) % 3;
+      }
+      if (aEdge || startEdge) {
+        unlockPadAudio();
+        if (titleIndex === 1) openSelect("title");
+        else if (titleIndex === 2) beginStory("replay");
+        else startFromTitle();
+      }
+      return;
+    }
+    if (state === "story") {
+      if (aEdge || rightEdge) {
+        unlockPadAudio();
+        storyAdvance();
+      } else if (bEdge || startEdge) {
+        endStory();
+      }
+      return;
+    }
+    if (state === "select") {
+      if (pulse.x < 0 && selectIndex % 3 > 0) selectIndex -= 1;
+      else if (pulse.x > 0 && selectIndex % 3 < 2) selectIndex += 1;
+      else if (pulse.y < 0 && selectIndex >= 3) selectIndex -= 3;
+      else if (pulse.y > 0 && selectIndex < 6) selectIndex += 3;
+      if (aEdge) startSelectedLevel(selectIndex + 1);
+      else if (bEdge || startEdge) closeSelect();
+      return;
+    }
+    if (state === "win") {
+      if ((aEdge || startEdge) && winTimer > 0.45) winTimer = 99;
+      return;
+    }
+    if (state === "play" && paused) {
+      var choice = pauseChoices();
+      var count = choice.ids.length;
+      if (pulse.y < 0) pauseIndex = (pauseIndex + count - 1) % count;
+      else if (pulse.y > 0) pauseIndex = (pauseIndex + 1) % count;
+      if (aEdge) activatePause();
+      else if (bEdge) {
+        if (pauseConfirm) {
+          pauseConfirm = false;
+          pauseIndex = 2;
+        } else setPause(false);
+      } else if (startEdge) setPause(false);
+      padPrime = false;
+      return;
+    }
+    if (state === "play" && !paused && startEdge) {
+      setPause(true);
+      padPrime = true;
+    }
+  }
+  function drawPadToast() {
+    if (padToastT <= 0 || !padToastMsg) return;
+    var a = padToastT > 0.35 ? 1 : padToastT / 0.35;
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.font = "bold 20px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    var w = ctx.measureText(padToastMsg).width + 36;
+    ctx.fillStyle = "rgba(255,255,255,0.96)";
+    roundRectPath(ctx, (GW - w) / 2, 18, w, 40, 16);
+    ctx.fill();
+    ctx.fillStyle = "#24557a";
+    ctx.fillText(padToastMsg, GW / 2, 38);
+    ctx.restore();
+  }
+  function drawPadHint(y) {
+    if (!padCount) return;
+    var text = "Comando ligado • A saltar • Start pausa";
+    ctx.save();
+    ctx.font = "bold 15px 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    var w = ctx.measureText(text).width + 28;
+    ctx.fillStyle = "rgba(255,255,255,0.92)";
+    roundRectPath(ctx, (GW - w) / 2, y, w, 28, 12);
+    ctx.fill();
+    ctx.fillStyle = "#24557a";
+    ctx.fillText(text, GW / 2, y + 14);
+    ctx.restore();
+  }
+  function drawTitlePadFocus() {
+    if (!padCount) return;
+    ctx.save();
+    ctx.strokeStyle = "#e07020";
+    ctx.lineWidth = 4;
+    if (titleIndex === 0) {
+      roundRectPath(ctx, 300, 198, 360, 36, 14);
+      ctx.stroke();
+    } else if (titleIndex === 1) {
+      var r = levelPickRect();
+      roundRectPath(ctx, r.x - 4, r.y - 4, r.w + 8, r.h + 8, 18);
+      ctx.stroke();
+    } else {
+      roundRectPath(ctx, 14, 12, 164, 48, 18);
+      ctx.stroke();
     }
     ctx.restore();
   }
@@ -5558,6 +5866,7 @@
     lastTs = ts;
     if (dt > 0.05) dt = 0.05;
     if (!(state === "play" && paused)) time += dt;
+    pollGamepads(dt);
 
     if (state === "title") {
       /* idle fox on the starting meadow, camera at 0 */
@@ -5573,6 +5882,8 @@
       camX = 0;
       drawWorld(0);
       drawTitleOverlay();
+      drawTitlePadFocus();
+      drawPadHint(492);
       drawFoxAt(0, fox.x);
     } else if (state === "select") {
       drawWorld(0);
@@ -5599,7 +5910,10 @@
       drawMeetBubble();
       drawPauseHint();
       drawPipoHints();
-      if (paused) drawPauseMenu();
+      if (paused) {
+        drawPauseMenu();
+        drawPadHint(500);
+      }
     } else if (state === "win") {
       var finalWin = winKind === "final";
       winTimer += dt;
@@ -5636,6 +5950,7 @@
       }
     }
 
+    drawPadToast();
     drawMuteButton();
     requestAnimationFrame(frame);
   }
@@ -5660,11 +5975,16 @@
         denHint: denHint > 0.05,
         paused: paused,
         pauseConfirm: pauseConfirm,
+        pauseIndex: pauseIndex,
         meet: meetT,
         story: state === "story" ? storyIndex : -1,
         narration: storyNarration,
         airJumps: airJumps,
         player2: player2,
+        gamepads: padCount,
+        padRole: padRole,
+        padLila: padCount >= 2 ? 0 : (padRole === "pipo" ? -1 : (padCount ? 0 : -1)),
+        padPipo: padCount >= 2 ? 1 : (padRole === "pipo" && padCount ? 0 : -1),
         bird: {
           x: Math.round(bird.x), y: Math.round(bird.y),
           dir: bird.dir || 1, vy: Math.round(bird.vy || 0),
@@ -5736,7 +6056,15 @@
     },
     step: function (sec) {
       var n = Math.round(sec * 60);
-      for (var i = 0; i < n && state === "play" && !paused; i++) { time += 1 / 60; stepPlay(1 / 60); }
+      for (var i = 0; i < n && state === "play" && !paused; i++) {
+        time += 1 / 60;
+        pollGamepads(1 / 60);
+        stepPlay(1 / 60);
+      }
+      return this.info();
+    },
+    poll: function () {
+      pollGamepads(1 / 60);
       return this.info();
     },
     bot: function (maxSec) {
